@@ -46,6 +46,9 @@ typedef struct usb_data {
 #ifdef PLATFORM_LINUX
 	struct usb_interface *pusbintf;
 	struct usb_device *pusbdev;
+	_workitem clear_halt_work;
+	unsigned long halted_in_ep_bmp;
+	unsigned long halted_out_ep_bmp;
 #endif/* PLATFORM_LINUX */
 } USB_DATA, *PUSB_DATA;
 #endif /*__DRV_TYPES_USB_H__*/

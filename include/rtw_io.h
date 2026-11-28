@@ -20,7 +20,9 @@
 #endif
 
 #ifdef CONFIG_USB_HCI
-#define MAX_CONTINUAL_IO_ERR 4
+/* Must exceed concurrent in-flight RX URBs (NR_RECV_URB = 8) so a single bus glitch
+ * failing multiple queued URBs does not falsely trigger bSurpriseRemoved. */
+#define MAX_CONTINUAL_IO_ERR 16
 #endif
 
 #ifdef CONFIG_SDIO_HCI

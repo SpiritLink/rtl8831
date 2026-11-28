@@ -281,6 +281,58 @@ s32 rtw_free_dataurb(struct trx_urb_buf_q *urb_q,
 	return _SUCCESS;
 }
 
+void rtw_usb_clear_halt_work(_workitem *work)
+{
+	PUSB_DATA usb_data = container_of(work, USB_DATA, clear_halt_work);
+	struct dvobj_priv *dvobj = container_of(usb_data, struct dvobj_priv, usb_data);
+	struct usb_device *pusbdev = usb_data->pusbdev;
+	int ep, err;
+
+	if (!pusbdev || RTW_CANNOT_RUN(dvobj)) {
+		usb_data->halted_in_ep_bmp = 0;
+		usb_data->halted_out_ep_bmp = 0;
+		return;
+	}
+
+	for (ep = 0; ep < 16; ep++) {
+		if (test_and_clear_bit(ep, &usb_data->halted_out_ep_bmp)) {
+			err = usb_clear_halt(pusbdev, usb_sndbulkpipe(pusbdev, ep));
+			RTW_INFO("%s: clear OUT ep %d halt, err=%d\n", __func__, ep, err);
+			if (err == -ENODEV || err == -ESHUTDOWN) {
+				dev_set_surprise_removed(dvobj);
+				return;
+			}
+			if (!err && dvobj->phl)
+				rtw_phl_tx_req_notify(dvobj->phl);
+		}
+
+		if (test_and_clear_bit(ep, &usb_data->halted_in_ep_bmp)) {
+			err = usb_clear_halt(pusbdev, usb_rcvbulkpipe(pusbdev, ep));
+			RTW_INFO("%s: clear IN ep %d halt, err=%d\n", __func__, ep, err);
+			if (err == -ENODEV || err == -ESHUTDOWN) {
+				dev_set_surprise_removed(dvobj);
+				return;
+			}
+		}
+	}
+}
+
+static void rtw_usb_schedule_clear_halt(struct dvobj_priv *dvobj, unsigned int pipe)
+{
+	PUSB_DATA usb_data = dvobj_to_usb(dvobj);
+	int ep = usb_pipeendpoint(pipe);
+
+	if (ep < 0 || ep >= 16 || RTW_CANNOT_RUN(dvobj))
+		return;
+
+	if (usb_pipein(pipe))
+		set_bit(ep, &usb_data->halted_in_ep_bmp);
+	else
+		set_bit(ep, &usb_data->halted_out_ep_bmp);
+
+	_set_workitem(&usb_data->clear_halt_work);
+}
+
 static void rtw_usb_write_port_complete(struct urb *purb, struct pt_regs *regs)
 {
 
@@ -302,34 +354,42 @@ static void rtw_usb_write_port_complete(struct urb *purb, struct pt_regs *regs)
 
 
 	if (purb->status == 0) {
-
+		rtw_reset_continual_io_error(pdvobj);
 	} else {
 		RTW_INFO("###=> urb_write_port_complete status(%d)\n",
 			purb->status);
-		if ((purb->status == -EPIPE) || (purb->status == -EPROTO)) {
-			/* usb_clear_halt(pusbdev, purb->pipe);	 */
-			/* msleep(10); */
-			/*sreset_set_wifi_error_status(padapter,*/
-				/*USB_WRITE_PORT_FAIL);*/
-		} else if (purb->status == -EINPROGRESS) {
+		if (purb->status == -EINPROGRESS) {
 			goto check_completion;
-
 		} else if (purb->status == -ENOENT) {
 			RTW_INFO("%s: -ENOENT\n", __func__);
 			goto check_completion;
-
 		} else if (purb->status == -ECONNRESET) {
 			RTW_INFO("%s: -ECONNRESET\n", __func__);
 			goto check_completion;
-
-		} else if (purb->status == -ESHUTDOWN) {
+		} else if (purb->status == -ESHUTDOWN || purb->status == -ENODEV) {
 			dev_set_drv_stopped(pdvobj);
-
+			goto check_completion;
+		} else if (purb->status == -EPIPE) {
+			if (rtw_inc_and_chk_continual_io_error(pdvobj) == _TRUE)
+				dev_set_surprise_removed(pdvobj);
+			else
+				rtw_usb_schedule_clear_halt(pdvobj, purb->pipe);
+			goto check_completion;
+		} else if ((purb->status == -EPROTO) ||
+			   (purb->status == -EILSEQ) ||
+			   (purb->status == -ETIME) ||
+			   (purb->status == -ECOMM) ||
+			   (purb->status == -EOVERFLOW)) {
+			if (rtw_inc_and_chk_continual_io_error(pdvobj) == _TRUE) {
+				dev_set_surprise_removed(pdvobj);
+				RTW_INFO("bSurpriseRemoved=TRUE\n");
+			}
 			goto check_completion;
 		} else {
-			dev_set_surprise_removed(pdvobj);
-			RTW_INFO("bSurpriseRemoved=TRUE\n");
-
+			if (rtw_inc_and_chk_continual_io_error(pdvobj) == _TRUE) {
+				dev_set_surprise_removed(pdvobj);
+				RTW_INFO("bSurpriseRemoved=TRUE\n");
+			}
 			goto check_completion;
 		}
 	}
@@ -525,10 +585,15 @@ static void rtw_usb_read_port_complete(struct urb *urb, struct pt_regs *regs)
 
 		switch (urb->status) {
 		case -EINVAL:
-		case -EPIPE:
 		case -ENODEV:
 		case -ESHUTDOWN:
 			dev_set_drv_stopped(dvobj);
+			break;
+		case -EPIPE:
+			if (!RTW_CANNOT_RX(dvobj)) {
+				rtw_usb_schedule_clear_halt(dvobj, urb->pipe);
+				status = RTW_PHL_STATUS_PENDING;
+			}
 			break;
 		case -EPROTO:
 		case -EILSEQ:

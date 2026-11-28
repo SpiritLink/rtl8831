@@ -366,6 +366,9 @@ static struct dvobj_priv *usb_dvobj_init(struct usb_interface *usb_intf,
 
 	pusb_data->pusbintf = usb_intf;
 	pusbd = pusb_data->pusbdev = interface_to_usbdev(usb_intf);
+	pusb_data->halted_in_ep_bmp = 0;
+	pusb_data->halted_out_ep_bmp = 0;
+	_init_workitem(&pusb_data->clear_halt_work, rtw_usb_clear_halt_work, dvobj);
 	usb_set_intfdata(usb_intf, dvobj);
 
 	pusb_data->RtNumInPipes = 0;
@@ -556,6 +559,7 @@ static void usb_dvobj_deinit(struct usb_interface *usb_intf)
 
 	usb_set_intfdata(usb_intf, NULL);
 	if (dvobj) {
+		_cancel_workitem_sync(&dvobj_to_usb(dvobj)->clear_halt_work);
 		rtw_deinit_intf_priv(dvobj);
 		devobj_deinit(dvobj);
 	}
@@ -639,6 +643,7 @@ static int rtw_dev_suspend(struct usb_interface *pusb_intf, pm_message_t message
 	}
 
 	ret =  rtw_suspend_common(padapter);
+	_cancel_workitem_sync(&dvobj_to_usb(dvobj)->clear_halt_work);
 
 exit:
 	return ret;
@@ -1004,6 +1009,7 @@ static void rtw_dev_remove(struct usb_interface *pusb_intf)
 	if (rtw_hw_is_init_completed(dvobj)) 
 		rtw_hw_stop(dvobj);
 	dev_set_surprise_removed(dvobj);
+	_cancel_workitem_sync(&dvobj_to_usb(dvobj)->clear_halt_work);
 
 	rtw_usb_drop_all_phl_rx_pkt(dvobj);
 

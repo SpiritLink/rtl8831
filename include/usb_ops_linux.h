@@ -62,5 +62,6 @@ u32 rtw_usb_read_port(void *d, void *rxobj,
 	u8 *inbuf, u32 inbuf_len, u8 bulk_id, u8 minlen);
 
 void rtw_usb_read_port_cancel(void *d);
+void rtw_usb_clear_halt_work(_workitem *work);
 
 #endif
