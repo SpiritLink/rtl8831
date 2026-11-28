@@ -511,8 +511,8 @@ static void rtw_usb_read_port_complete(struct urb *urb, struct pt_regs *regs)
 			status = RTW_PHL_STATUS_SUCCESS;
 			goto exit;
 		}
-	} if (urb->status == -ENOENT) {
-		/*use usb_kill_urb urb status code = -ENOENT*/
+	} else if (urb->status == -ENOENT || urb->status == -ECONNRESET) {
+		/* use usb_kill_urb / usb_unlink_urb status code */
 		status = RTW_PHL_STATUS_FAILURE;
 		goto exit;
 	} else {
@@ -535,9 +535,11 @@ static void rtw_usb_read_port_complete(struct urb *urb, struct pt_regs *regs)
 		case -ETIME:
 		case -ECOMM:
 		case -EOVERFLOW:
+			if (!RTW_CANNOT_RX(dvobj))
+				status = RTW_PHL_STATUS_PENDING;
 			break;
 		case -EINPROGRESS:
-			RTW_INFO("ERROR: URB IS IN PROGRESS!/n");
+			RTW_INFO("ERROR: URB IS IN PROGRESS!\n");
 			break;
 		default:
 			break;
@@ -568,6 +570,7 @@ u32 rtw_usb_read_port(void *d, void *rxobj,
 	struct usb_data *usb_data = dvobj_to_usb(dvobj);
 
 	if (RTW_CANNOT_RX(dvobj) || (inbuf == NULL)) {
+		ret = RTW_PHL_STATUS_CANNOT_IO;
 		goto exit;
 	}
 
@@ -634,16 +637,18 @@ u32 rtw_usb_read_port(void *d, void *rxobj,
 		#endif
 	}
 
+	/* record usb bulk in before submit to avoid race with completion */
+	if (bulk_id == REALTEK_USB_BULK_IN_EP_IDX)
+		ATOMIC_INC(&(dvobj->rx_pending_cnt));
+
 	err = usb_submit_urb(recvurb->urb, GFP_ATOMIC);
-	if ((err) && (err != (-EPERM))) {
-		RTW_INFO("cannot submit rx in-token(err = 0x%08x),urb_status = %d\n", err, recvurb->urb->status);
+	if (err) {
+		if (bulk_id == REALTEK_USB_BULK_IN_EP_IDX)
+			ATOMIC_DEC(&(dvobj->rx_pending_cnt));
+		RTW_INFO("cannot submit rx in-token(err = %d),urb_status = %d\n", err, recvurb->urb->status);
 		ret = RTW_PHL_STATUS_FAILURE;
 		goto exit;
 	}
-
-	/* record usb bulk in */
-	if (bulk_id == REALTEK_USB_BULK_IN_EP_IDX)
-		ATOMIC_INC(&(dvobj->rx_pending_cnt));
 
 	ret = RTW_PHL_STATUS_SUCCESS;
 exit:

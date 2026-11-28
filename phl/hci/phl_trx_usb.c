@@ -262,24 +262,29 @@ enum rtw_phl_status _phl_in_token_usb(struct phl_info_t *phl_info, u8 pipe_idx)
 	          __func__, rx_buf, rx_buf_ring->idle_rxbuf_list.cnt);
 
 	hstatus = rtw_hal_query_info(phl_info->hal, RTW_HAL_RXDESC_SIZE, &rx_desc_sz);
-	if(RTW_HAL_STATUS_FAILURE == hstatus)
+	if (RTW_HAL_STATUS_FAILURE == hstatus) {
+		phl_release_rxbuf_usb(phl_info, rx_buf, 0, RTW_RX_TYPE_MAX);
 		return RTW_PHL_STATUS_FAILURE;
+	}
 
 	/* Send the bulk IN request down.	*/
 	rx_buf->pipe_idx = pipe_idx;
 
 	pq_push(drv, &rx_buf_ring->busy_rxbuf_list, &rx_buf->list, _tail, _irq);
 
-	if(os_send_usb_in_token(drv, (void*)rx_buf, rx_buf->buffer,
-		rx_buf->buf_len, pipe_idx, rx_desc_sz) != RTW_PHL_STATUS_SUCCESS)
 	{
-		/*	TODO::	temp::error hanlding	*/
-		PHL_TRACE(COMP_PHL_RECV, _PHL_WARNING_, "[1] %s:: [Error] os_send_usb_in_token\n",
-		          __func__);
-		pq_del_node(drv, &rx_buf_ring->busy_rxbuf_list, &rx_buf->list, _irq);
-		phl_release_rxbuf_usb(phl_info, rx_buf, 0, RTW_RX_TYPE_MAX); // usb doesn't care rtw_rx_type
+		enum rtw_phl_status in_sts = (enum rtw_phl_status)os_send_usb_in_token(
+			drv, (void *)rx_buf, rx_buf->buffer,
+			rx_buf->buf_len, pipe_idx, rx_desc_sz);
 
-		return RTW_PHL_STATUS_FAILURE;
+		if (in_sts != RTW_PHL_STATUS_SUCCESS) {
+			PHL_TRACE(COMP_PHL_RECV, _PHL_WARNING_, "[1] %s:: [Error] os_send_usb_in_token (%d)\n",
+			          __func__, in_sts);
+			pq_del_node(drv, &rx_buf_ring->busy_rxbuf_list, &rx_buf->list, _irq);
+			phl_release_rxbuf_usb(phl_info, rx_buf, 0, RTW_RX_TYPE_MAX); /* usb doesn't care rtw_rx_type */
+
+			return in_sts;
+		}
 	}
 
 	PHL_TRACE(COMP_PHL_RECV, _PHL_DEBUG_, "[1] %s:: <== [%p] busy_rxbuf_list.cnt=%d\n",
@@ -310,7 +315,8 @@ enum rtw_phl_status _phl_rx_start_usb(struct phl_info_t *phl_info)
 
 				pstatus = _phl_in_token_usb(phl_info, pipe_idx);
 
-				if (pstatus == RTW_PHL_STATUS_RESOURCE) {
+				if (pstatus == RTW_PHL_STATUS_RESOURCE ||
+				    pstatus == RTW_PHL_STATUS_CANNOT_IO) {
 					break;
 				} else if (pstatus != RTW_PHL_STATUS_SUCCESS) {
 					fail_cnt++;
@@ -351,18 +357,26 @@ static void _phl_rx_deferred_in_token(void *phl)
 	void *drv = phl_to_drvpriv(phl_info);
 	struct hci_info_t *hci_info = (struct hci_info_t *)phl_info->hci;
 	struct rtw_rx_buf_ring *rx_buf_ring = (struct rtw_rx_buf_ring *)hci_info->rxbuf_pool;
+	struct rtw_hal_com_t *hal_com = rtw_hal_get_halcom(phl_info->hal);
+	struct bus_cap_t *bus_cap = &hal_com->bus_cap;
 
 	PHL_TRACE(COMP_PHL_DBG, _PHL_WARNING_, "[5] %s:: ==>\n", __func__);
 
-	/* [1] Check driver/nic state*/
+	/* [1] Check driver/nic state */
+	if (TEST_STATUS_FLAG(phl_info->phl_com->dev_state, RTW_DEV_SURPRISE_REMOVAL))
+		return;
 
-	/* [2] Check in token num*/
+	/* [2] Check in token num */
 	pstatus = _phl_rx_start_usb(phl_info);
 
-	// set timer again
-	if(pstatus == RTW_PHL_STATUS_RESOURCE){
+	/* set timer again if idle rxbuf exhausted or IN-token submit transiently failed */
+	if (pstatus == RTW_PHL_STATUS_RESOURCE) {
 		_phl_indic_new_rxpkt(phl_info);
 		_os_set_timer(drv, &rx_buf_ring->deferred_timer, 10);
+	} else if (pstatus != RTW_PHL_STATUS_SUCCESS &&
+		   pstatus != RTW_PHL_STATUS_CANNOT_IO &&
+		   rx_buf_ring->busy_rxbuf_list.cnt < (int)(bus_cap->in_token_num)) {
+		_os_set_timer(drv, &rx_buf_ring->deferred_timer, 50);
 	}
 }
 
@@ -1442,14 +1456,17 @@ phl_pend_rxbuf_usb(struct phl_info_t *phl_info, void *rxobj, u32 inbuf_len, u8 s
 		return RTW_PHL_STATUS_SUCCESS;
 #endif
 
-	if(status_code == RTW_PHL_STATUS_SUCCESS || status_code == RTW_PHL_STATUS_INVALID_PARAM)
-	{
-		if(_phl_in_token_usb(phl_info, rx_buf->pipe_idx) != RTW_PHL_STATUS_SUCCESS)
-		{
+	if (status_code == RTW_PHL_STATUS_SUCCESS || status_code == RTW_PHL_STATUS_INVALID_PARAM) {
+		enum rtw_phl_status in_sts = _phl_in_token_usb(phl_info, rx_buf->pipe_idx);
+
+		if (in_sts != RTW_PHL_STATUS_SUCCESS && in_sts != RTW_PHL_STATUS_CANNOT_IO) {
 			PHL_TRACE(COMP_PHL_DBG, _PHL_WARNING_, "[5] _phl_in_token_usb failed:: idle_rxbuf empty or intoken send failed \n");
 
 			_os_set_timer(drv, &rx_buf_ring->deferred_timer, 10);
 		}
+	} else if (status_code == RTW_PHL_STATUS_PENDING) {
+		/* Transient USB RX error: defer IN-token refill to avoid IRQ storm and prevent token leak */
+		_os_set_timer(drv, &rx_buf_ring->deferred_timer, 10);
 	}
 
 	return pstatus;
