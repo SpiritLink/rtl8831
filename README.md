@@ -1,6 +1,8 @@
 # RTL88X1
 ### Realtek Linux driver for USB AX900 Wifi 6 devices 8851bu and 8831bu
 
+> 이 프로젝트는 5w 네비게이션 에서 usb wifi 동글을 이용할 때 원활한 이용을 위해 수정한 프로젝트 이다.
+
 This is for generic USB AX900 realtek devices that use the Realtek 8851bu or 8831bu chipsets.
 
 Examples include: 
