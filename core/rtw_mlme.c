@@ -3022,7 +3022,8 @@ static void _stadel_posthandle_sta(struct _ADAPTER *a,
 	if (a->registrypriv.wifi_spec == 1) {
 		roam = _FALSE;
 	} else if ((reason == WLAN_REASON_EXPIRATION_CHK)
-		   && rtw_chk_roam_flags(a, RTW_ROAM_ON_EXPIRED)) {
+		   && rtw_chk_roam_flags(a, RTW_ROAM_ON_EXPIRED)
+		   && !rtw_sec_chk_auth_type(a, MLME_AUTHTYPE_SAE)) {
 		roam = _TRUE;
 	} else if ((reason == WLAN_REASON_ACTIVE_ROAM)
 		   && rtw_chk_roam_flags(a, RTW_ROAM_ACTIVE)) {

@@ -2892,7 +2892,8 @@ int rtw_suspend_free_assoc_resource(_adapter *padapter)
 
 	RTW_INFO("==> "FUNC_ADPT_FMT" entry....\n", FUNC_ADPT_ARG(padapter));
 
-	if (rtw_chk_roam_flags(padapter, RTW_ROAM_ON_RESUME)) {
+	if (rtw_chk_roam_flags(padapter, RTW_ROAM_ON_RESUME) &&
+	    !rtw_sec_chk_auth_type(padapter, MLME_AUTHTYPE_SAE)) {
 		if (MLME_IS_STA(padapter) &&
 		    #ifdef CONFIG_P2P
 		    !rtw_p2p_chk_role(pwdinfo, P2P_ROLE_CLIENT) &&
