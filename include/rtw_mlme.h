@@ -868,6 +868,10 @@ extern void rtw_free_mlme_priv(struct mlme_priv *pmlmepriv);
 extern sint rtw_select_and_join_from_scanned_queue(struct mlme_priv *pmlmepriv);
 extern sint rtw_set_key(_adapter *adapter, struct _ADAPTER_LINK *adapter_link,
 			sint keyid, u8 set_tx, bool enqueue);
+#ifdef CONFIG_CMD_DISP
+extern sint rtw_set_key_wait(_adapter *adapter, struct _ADAPTER_LINK *adapter_link,
+			     sint keyid, u8 set_tx, u32 timeout_ms);
+#endif
 extern sint rtw_set_auth(_adapter *adapter, struct security_priv *psecuritypriv);
 
 __inline static u8 *get_link_bssid(struct link_mlme_priv *pmlmepriv)

@@ -1688,7 +1688,8 @@ static int rtw_cfg80211_set_encryption(struct net_device *dev, struct ieee_param
 							(param->u.crypt.key_len > 16 ?
 								16 : param->u.crypt.key_len));
 
-					if (strcmp(param->u.crypt.alg, "TKIP") == 0) { /* set mic key */
+					if (strcmp(param->u.crypt.alg, "TKIP") == 0 &&
+					    param->u.crypt.key_len >= 32) { /* set mic key */
 						_rtw_memcpy(psta->dot11tkiptxmickey.skey, &(param->u.crypt.key[16]), 8);
 						_rtw_memcpy(psta->dot11tkiprxmickey.skey, &(param->u.crypt.key[24]), 8);
 						padapter->securitypriv.busetkipkey = _FALSE;
@@ -1708,7 +1709,11 @@ static int rtw_cfg80211_set_encryption(struct net_device *dev, struct ieee_param
 					#ifdef CONFIG_RTW_80211R
 					psta->ft_pairwise_key_installed = _TRUE;
 					#endif
+					#ifdef CONFIG_CMD_DISP
+					rtw_setstakey_cmd_wait(padapter, psta, UNICAST_KEY, 1000);
+					#else
 					rtw_setstakey_cmd(padapter, psta, UNICAST_KEY, _TRUE);
+					#endif
 
 				} else { /* group key */
 					if (strcmp(param->u.crypt.alg, "TKIP") == 0
@@ -1719,13 +1724,20 @@ static int rtw_cfg80211_set_encryption(struct net_device *dev, struct ieee_param
 						_rtw_memcpy(lsecuritypriv->dot118021XGrpKey[param->u.crypt.idx].skey,
 							param->u.crypt.key,
 							(param->u.crypt.key_len > 16 ? 16 : param->u.crypt.key_len));
-						_rtw_memcpy(lsecuritypriv->dot118021XGrptxmickey[param->u.crypt.idx].skey, &(param->u.crypt.key[16]), 8);
-						_rtw_memcpy(lsecuritypriv->dot118021XGrprxmickey[param->u.crypt.idx].skey, &(param->u.crypt.key[24]), 8);
+						if (strcmp(param->u.crypt.alg, "TKIP") == 0 &&
+						    param->u.crypt.key_len >= 32) {
+							_rtw_memcpy(lsecuritypriv->dot118021XGrptxmickey[param->u.crypt.idx].skey, &(param->u.crypt.key[16]), 8);
+							_rtw_memcpy(lsecuritypriv->dot118021XGrprxmickey[param->u.crypt.idx].skey, &(param->u.crypt.key[24]), 8);
+						}
 						lsecuritypriv->binstallGrpkey = _TRUE;
 						if (param->u.crypt.idx < 4)
 							_rtw_memcpy(lsecuritypriv->iv_seq[param->u.crypt.idx], param->u.crypt.seq, 8);
 						lsecuritypriv->dot118021XGrpKeyid = param->u.crypt.idx;
+						#ifdef CONFIG_CMD_DISP
+						rtw_set_key_wait(padapter, padapter_link, param->u.crypt.idx, 1, 1000);
+						#else
 						rtw_set_key(padapter, padapter_link, param->u.crypt.idx, 1, _TRUE);
+						#endif
 					} else if (strcmp(param->u.crypt.alg, "GCMP_256") == 0
 						|| strcmp(param->u.crypt.alg, "CCMP_256") == 0) {
 						RTW_INFO(FUNC_ADPT_FMT" set %s GTK idx:%u, len:%u\n"
@@ -1736,7 +1748,11 @@ static int rtw_cfg80211_set_encryption(struct net_device *dev, struct ieee_param
 							(param->u.crypt.key_len > 32 ? 32 : param->u.crypt.key_len));
 						lsecuritypriv->binstallGrpkey = _TRUE;
 						lsecuritypriv->dot118021XGrpKeyid = param->u.crypt.idx;
+						#ifdef CONFIG_CMD_DISP
+						rtw_set_key_wait(padapter, padapter_link, param->u.crypt.idx, 1, 1000);
+						#else
 						rtw_set_key(padapter, padapter_link, param->u.crypt.idx, 1, _TRUE);
+						#endif
 					#ifdef CONFIG_IEEE80211W
 					} else if (strcmp(param->u.crypt.alg, "BIP") == 0) {
 						psecuritypriv->dot11wCipher = _BIP_CMAC_128_;
@@ -1748,7 +1764,11 @@ static int rtw_cfg80211_set_encryption(struct net_device *dev, struct ieee_param
 						lsecuritypriv->dot11wBIPKeyid = param->u.crypt.idx;
 						lsecuritypriv->dot11wBIPrxpn.val = RTW_GET_LE64(param->u.crypt.seq);
 						lsecuritypriv->binstallBIPkey = _TRUE;
+						#ifdef CONFIG_CMD_DISP
+						rtw_set_key_wait(padapter, padapter_link, param->u.crypt.idx, 1, 1000);
+						#else
 						rtw_set_key(padapter, padapter_link, param->u.crypt.idx, 1, _TRUE);
+						#endif
 					} else if (strcmp(param->u.crypt.alg, "BIP_GMAC_128") == 0) {
 						psecuritypriv->dot11wCipher = _BIP_GMAC_128_;
 						RTW_INFO(FUNC_ADPT_FMT" set GMAC-128 IGTK idx:%u, len:%u\n"
@@ -1774,7 +1794,8 @@ static int rtw_cfg80211_set_encryption(struct net_device *dev, struct ieee_param
 						RTW_INFO(FUNC_ADPT_FMT" set CMAC-256 IGTK idx:%u, len:%u\n"
 							, FUNC_ADPT_ARG(padapter), param->u.crypt.idx, param->u.crypt.key_len);
 						_rtw_memcpy(lsecuritypriv->dot11wBIPKey[param->u.crypt.idx].skey,
-							param->u.crypt.key, param->u.crypt.key_len);
+							param->u.crypt.key,
+							(param->u.crypt.key_len > 32 ? 32 : param->u.crypt.key_len));
 						lsecuritypriv->dot11wBIPKeyid = param->u.crypt.idx;
 						lsecuritypriv->dot11wBIPrxpn.val = RTW_GET_LE64(param->u.crypt.seq);
 						lsecuritypriv->binstallBIPkey = _TRUE;

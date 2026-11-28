@@ -1010,7 +1010,8 @@ exit:
 }
 
 #ifdef CONFIG_CMD_DISP
-u8 rtw_setstakey_cmd(_adapter *padapter, struct sta_info *sta, u8 key_type, bool enqueue)
+static u8 _rtw_setstakey_cmd(_adapter *padapter, struct sta_info *sta, u8 key_type,
+			     enum phl_cmd_type cmd_type, u32 cmd_timeout)
 {
 	struct set_stakey_parm	setstakey_para;
 	struct mlme_priv *pmlmepriv = &padapter->mlmepriv;
@@ -1047,13 +1048,20 @@ u8 rtw_setstakey_cmd(_adapter *padapter, struct sta_info *sta, u8 key_type, bool
 	/* jeff: set this becasue at least sw key is ready */
 	padapter->securitypriv.busetkipkey = _TRUE;
 
-	if (enqueue) {
-		set_stakey_hdl(padapter, &setstakey_para, PHL_CMD_NO_WAIT, 0);
-	} else {
-		set_stakey_hdl(padapter, &setstakey_para, PHL_CMD_DIRECTLY, 0);
-	}
-exit:
+	set_stakey_hdl(padapter, &setstakey_para, cmd_type, cmd_timeout);
+
 	return res;
+}
+
+u8 rtw_setstakey_cmd(_adapter *padapter, struct sta_info *sta, u8 key_type, bool enqueue)
+{
+	return _rtw_setstakey_cmd(padapter, sta, key_type,
+		enqueue ? PHL_CMD_NO_WAIT : PHL_CMD_DIRECTLY, 0);
+}
+
+u8 rtw_setstakey_cmd_wait(_adapter *padapter, struct sta_info *sta, u8 key_type, u32 timeout_ms)
+{
+	return _rtw_setstakey_cmd(padapter, sta, key_type, PHL_CMD_WAIT, timeout_ms);
 }
 
 u8 rtw_clearstakey_cmd(_adapter *padapter, struct sta_info *sta, u8 enqueue)

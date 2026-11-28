@@ -1993,6 +1993,11 @@ bip_verify:
 	_rtw_memcpy(pattrib->ta, get_addr2_ptr(ptr), ETH_ALEN);
 
 	/* actual management data frame body */
+	if (pattrib->pkt_len <= (u32)(pattrib->hdrlen + pattrib->iv_len + pattrib->icv_len)) {
+		RTW_INFO(FUNC_ADPT_FMT" short protected mgmt frame pkt_len:%u\n",
+			FUNC_ADPT_ARG(adapter), pattrib->pkt_len);
+		goto fail;
+	}
 	data_len = pattrib->pkt_len - pattrib->hdrlen - pattrib->iv_len - pattrib->icv_len;
 	mgmt_DATA = rtw_zmalloc(data_len);
 	if (mgmt_DATA == NULL) {
@@ -2013,12 +2018,21 @@ bip_verify:
 #endif
 
 	precv_frame = decryptor(adapter, precv_frame);
+	if (!precv_frame) {
+		rtw_mfree(mgmt_DATA, data_len);
+		#if DBG_VALIDATE_MGMT_PROTECT
+		RTW_INFO(FUNC_ADPT_FMT" mgmt descrypt fail  !!!!!!!!!\n", FUNC_ADPT_ARG(adapter));
+		#endif
+		goto fail;
+	}
+
 	/* save actual management data frame body */
 	_rtw_memcpy(mgmt_DATA, ptr + pattrib->hdrlen + pattrib->iv_len, data_len);
 	/* overwrite the iv field */
 	_rtw_memcpy(ptr + pattrib->hdrlen, mgmt_DATA, data_len);
 	/* remove the iv and icv length */
 	pattrib->pkt_len = pattrib->pkt_len - pattrib->iv_len - pattrib->icv_len;
+	recvframe_pull_tail(precv_frame, pattrib->iv_len + pattrib->icv_len);
 	rtw_mfree(mgmt_DATA, data_len);
 
 #if DBG_VALIDATE_MGMT_DEC
@@ -2032,13 +2046,6 @@ bip_verify:
 		printk("\n");
 	}
 #endif
-
-	if (!precv_frame) {
-		#if DBG_VALIDATE_MGMT_PROTECT
-		RTW_INFO(FUNC_ADPT_FMT" mgmt descrypt fail  !!!!!!!!!\n", FUNC_ADPT_ARG(adapter));
-		#endif
-		goto fail;
-	}
 
 exit:
 	return _SUCCESS;

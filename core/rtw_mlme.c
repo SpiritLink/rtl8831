@@ -4187,7 +4187,9 @@ exit:
 }
 
 #ifdef CONFIG_CMD_DISP
-sint rtw_set_key(_adapter *adapter, struct _ADAPTER_LINK *adapter_link, sint keyid, u8 set_tx, bool enqueue)
+static sint _rtw_set_key(_adapter *adapter, struct _ADAPTER_LINK *adapter_link,
+			 sint keyid, u8 set_tx,
+			 enum phl_cmd_type cmd_type, u32 cmd_timeout)
 {
 	u8 keylen;
 	struct setkey_parm setkeyparm;
@@ -4249,16 +4251,23 @@ sint rtw_set_key(_adapter *adapter, struct _ADAPTER_LINK *adapter_link, sint key
 		goto exit;
 	}
 
-
-	if (enqueue)
-		setkey_hdl(adapter, adapter_link,
-			&setkeyparm, PHL_CMD_NO_WAIT, 0);
-	else
-		setkey_hdl(adapter, adapter_link,
-			&setkeyparm, PHL_CMD_DIRECTLY, 0);
+	setkey_hdl(adapter, adapter_link, &setkeyparm, cmd_type, cmd_timeout);
 exit:
 	return res;
 
+}
+
+sint rtw_set_key(_adapter *adapter, struct _ADAPTER_LINK *adapter_link, sint keyid, u8 set_tx, bool enqueue)
+{
+	return _rtw_set_key(adapter, adapter_link, keyid, set_tx,
+		enqueue ? PHL_CMD_NO_WAIT : PHL_CMD_DIRECTLY, 0);
+}
+
+sint rtw_set_key_wait(_adapter *adapter, struct _ADAPTER_LINK *adapter_link,
+		      sint keyid, u8 set_tx, u32 timeout_ms)
+{
+	return _rtw_set_key(adapter, adapter_link, keyid, set_tx,
+		PHL_CMD_WAIT, timeout_ms);
 }
 #else /* CONFIG_FSM */
 sint rtw_set_key(_adapter *adapter, struct security_priv *psecuritypriv, sint keyid, u8 set_tx, bool enqueue)
