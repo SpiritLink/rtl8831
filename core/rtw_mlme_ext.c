@@ -5232,7 +5232,14 @@ s32 dump_mgntframe_and_wait_ack_timeout(_adapter *padapter, struct xmit_frame *p
 		return -1;
 	}
 
+#ifdef PLATFORM_LINUX
+	if (_rtw_mutex_lock_interruptible(&pxmitpriv->ack_tx_mutex) != 0) {
+		rtw_free_xmitframe(&padapter->xmitpriv, pmgntframe);
+		return -1;
+	}
+#else
 	_rtw_mutex_lock_interruptible(&pxmitpriv->ack_tx_mutex);
+#endif
 	pxmitpriv->ack_tx = _TRUE;
 	pxmitpriv->ack_tx_seq_no = seq_no++;
 	pmgntframe->ack_report = 1;
@@ -10972,9 +10979,11 @@ void linked_status_chk(_adapter *padapter, u8 *if_sta_chk_rx_bmp, u8 *if_sta_chk
 			rtw_delba_check(padapter, psta);
 #endif
 			if (chk_ap_is_alive(padapter, psta) == _FALSE) {
-				rx_chk = _FAIL;
-				pmlmeext->retry++;
-				*if_sta_chk_rx_bmp |= BIT(padapter->iface_id);
+				if (!rtw_mi_check_fwstate(padapter, WIFI_UNDER_SURVEY)) {
+					rx_chk = _FAIL;
+					pmlmeext->retry++;
+					*if_sta_chk_rx_bmp |= BIT(padapter->iface_id);
+				}
 			}
 
 			if (sta_last_tx_pkts(psta) == sta_tx_pkts(psta)) {
@@ -10984,8 +10993,10 @@ void linked_status_chk(_adapter *padapter, u8 *if_sta_chk_rx_bmp, u8 *if_sta_chk
 				pmlmeinfo->link_count %= (link_count_limit + 1);
 			}
 #ifdef CONFIG_POST_CORE_KEEP_ALIVE
-			if (tx_chk != _FAIL && rx_chk != _FAIL) {
+			if (rx_chk != _FAIL && !rtw_mi_check_fwstate(padapter, WIFI_UNDER_SURVEY))
 				pmlmeext->retry = 0;
+
+			if (tx_chk != _FAIL) {
 				psta->sta_stats.last_tx_pkts = psta->sta_stats.tx_pkts;
 				pmlmeinfo->link_count = 0;
 			}

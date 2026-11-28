@@ -1135,6 +1135,9 @@ void core_handler_phl_msg(void *drv_priv, struct phl_msg *msg)
 			iface = dvobj_get_primary_adapter(dvobj);
 			pxmitpriv = &iface->xmitpriv;
 
+			if (!pxmitpriv->ack_tx)
+				break;
+
 			if ((pxmitpriv->ack_tx_seq_no & 0x0F) != tx_rpt->seq_no) {
 				RTW_ERR("%s seq_no-(%d)%d:%d missmatch\n", __func__,
 					pxmitpriv->ack_tx_seq_no,
@@ -1142,6 +1145,7 @@ void core_handler_phl_msg(void *drv_priv, struct phl_msg *msg)
 					tx_rpt->seq_no);
 				RTW_INFO("[XMIT_ACK] ack_tx_seq_no:%d\n", pxmitpriv->ack_tx_seq_no);
 				RTW_INFO("[XMIT_ACK] mac_id:%d seq_no:%d\n", tx_rpt->macid, tx_rpt->seq_no);
+				break;
 			}
 
 			if (evt_id == MSG_EVT_CCX_REPORT_TX_OK)
@@ -2919,7 +2923,7 @@ u8 rtw_hal_get_def_var(struct _ADAPTER *a, struct _ADAPTER_LINK *alink,
 
 #ifdef RTW_DETECT_HANG
 #define HANG_DETECT_THR 3
-#define MAC_RX_FULL_DROP_CHK_MAX_NUM 100
+#define MAC_RX_FULL_DROP_CHK_MAX_NUM 10
 void rtw_is_rxff_hang(_adapter *padapter, struct rxff_hang_info *prxff_hang_info)
 {
 	struct dvobj_priv *pdvobjpriv = padapter->dvobj;
@@ -2930,6 +2934,9 @@ void rtw_is_rxff_hang(_adapter *padapter, struct rxff_hang_info *prxff_hang_info
 	u16 mac_rx_full_drop_cnt = 0;
 	u8 chk_cnt = 0;
 	enum rtw_phl_status psts;
+
+	if (RTW_CANNOT_IO(pdvobjpriv) || !rtw_mi_check_status(padapter, MI_LINKED))
+		return;
 
 	if (prxff_hang_info->rx_cnt != prxff_hang_info->last_rx_cnt) {
 		prxff_hang_info->last_rx_cnt = prxff_hang_info->rx_cnt;
@@ -2946,13 +2953,16 @@ void rtw_is_rxff_hang(_adapter *padapter, struct rxff_hang_info *prxff_hang_info
 	}
 
 	do {
+		if (RTW_CANNOT_IO(pdvobjpriv))
+			break;
+
 		psts = rtw_phl_cmd_get_rx_cnt_by_idx(phl,rlink->hw_band,
 						     RXCNT_FULLDRP_PKT,
 						     &mac_rx_full_drop_cnt,
 						     PHL_CMD_DIRECTLY, 0);
 		if (psts != RTW_PHL_STATUS_SUCCESS) {
 			RTW_WARN("%s: get rx full drop cnt failed\n", __func__);
-			continue;
+			break;
 		}
 
 		if (mac_rx_full_drop_cnt) {
