@@ -1243,6 +1243,8 @@ struct dvobj_priv {
 
 	#ifdef PLATFORM_LINUX
 	_thread_hdl_ rtnl_lock_holder;
+	_workitem ser_l2_work;
+	ATOMIC_T ser_l2_in_progress;
 
 	#if defined(CONFIG_IOCTL_CFG80211)
 	struct wiphy *wiphy;

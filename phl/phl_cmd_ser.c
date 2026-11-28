@@ -788,6 +788,7 @@ _phl_ser_mdl_start(void *dispr, void *priv)
 		rtw_hal_ser_set_error_status(phl_info->hal, RTW_PHL_SER_L0_CFG_DIS_NOTIFY);
 	}
 
+	cser->bserl2 = false;
 	_ser_reset_status(cser);
 
 	return MDL_RET_SUCCESS;

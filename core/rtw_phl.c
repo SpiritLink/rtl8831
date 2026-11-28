@@ -1162,8 +1162,12 @@ void core_handler_phl_msg(void *drv_priv, struct phl_msg *msg)
 	break;
 	case PHL_MDL_SER:
 	{
-		if (evt_id == MSG_EVT_SER_L2)
-			RTW_ERR("RECV PHL MSG_EVT_SER_L2\n");
+		if (evt_id == MSG_EVT_SER_L2) {
+			RTW_ERR("RECV PHL MSG_EVT_SER_L2 - scheduling L2 recovery\n");
+			#ifdef PLATFORM_LINUX
+			rtw_trigger_ser_l2_recovery(dvobj);
+			#endif
+		}
 	}
 	break;
 	case PHL_MDL_WOW:

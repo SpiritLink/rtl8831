@@ -1033,6 +1033,8 @@ struct dvobj_priv *devobj_init(void)
 #endif
 
 	pdvobj->processing_dev_remove = _FALSE;
+	ATOMIC_SET(&pdvobj->ser_l2_in_progress, 0);
+	_init_workitem(&pdvobj->ser_l2_work, rtw_ser_l2_recovery_work, pdvobj);
 
 	ATOMIC_SET(&pdvobj->disable_func, 0);
 	/* move to phl */
@@ -1074,6 +1076,8 @@ void devobj_deinit(struct dvobj_priv *pdvobj)
 {
 	if (!pdvobj)
 		return;
+
+	_cancel_workitem_sync(&pdvobj->ser_l2_work);
 
 	/* TODO: use rtw_os_ndevs_deinit instead at the first stage of driver's dev deinit function */
 #if defined(CONFIG_IOCTL_CFG80211)
@@ -3148,6 +3152,7 @@ int rtw_suspend_common(_adapter *padapter)
 	pdbgpriv->dbg_suspend_cnt++;
 
 	pwrpriv->bInSuspend = _TRUE;
+	_cancel_workitem_sync(&dvobj->ser_l2_work);
 
 	if ( RTW_CANNOT_RUN(dvobj)) {
 		RTW_INFO("%s bDriverStopped=%s bSurpriseRemoved = %s\n", __func__
@@ -3585,6 +3590,122 @@ int rtw_resume_common(_adapter *padapter)
 
 
 	return ret;
+}
+
+void rtw_trigger_ser_l2_recovery(struct dvobj_priv *dvobj)
+{
+	struct pwrctrl_priv *pwrpriv;
+
+	if (!dvobj)
+		return;
+
+	pwrpriv = dvobj_to_pwrctl(dvobj);
+	if (dvobj->processing_dev_remove ||
+	    dev_is_surprise_removed(dvobj) ||
+	    (pwrpriv && pwrpriv->bInSuspend == _TRUE))
+		return;
+
+	if (ATOMIC_INC_RETURN(&dvobj->ser_l2_in_progress) == 1)
+		_set_workitem(&dvobj->ser_l2_work);
+	else
+		ATOMIC_DEC(&dvobj->ser_l2_in_progress);
+}
+
+void rtw_ser_l2_recovery_work(_workitem *work)
+{
+	struct dvobj_priv *dvobj = container_of(work, struct dvobj_priv, ser_l2_work);
+	_adapter *padapter = dvobj_get_primary_adapter(dvobj);
+	struct pwrctrl_priv *pwrpriv = dvobj_to_pwrctl(dvobj);
+	u32 up_bmp = 0;
+	int i;
+
+	if (!padapter)
+		goto exit;
+
+	_rtw_mutex_lock(&dvobj->hw_init_mutex);
+
+	if (dvobj->processing_dev_remove ||
+	    dev_is_surprise_removed(dvobj) ||
+	    (pwrpriv && pwrpriv->bInSuspend == _TRUE)) {
+		_rtw_mutex_unlock(&dvobj->hw_init_mutex);
+		goto exit;
+	}
+
+	RTW_ERR("%s: start SER L2 hardware recovery\n", __func__);
+
+	rtw_mi_scan_abort(padapter, _FALSE);
+	rtw_mi_cancel_all_timer(padapter);
+	rtw_mi_netif_caroff_qstop(padapter);
+
+	for (i = 0; i < dvobj->iface_nums; i++) {
+		_adapter *iface = dvobj->padapters[i];
+
+		if (!iface)
+			continue;
+
+		if (iface->netif_up)
+			up_bmp |= BIT(i);
+
+		if (rtw_is_adapter_up(iface)) {
+			#ifdef CONFIG_LAYER2_ROAMING
+			rtw_set_to_roam(iface, 0);
+			#endif
+			if (MLME_IS_STA(iface) &&
+			    check_fwstate(&iface->mlmepriv, WIFI_ASOC_STATE | WIFI_UNDER_LINKING)) {
+				rtw_free_assoc_resources(iface, _TRUE);
+				rtw_indicate_disconnect(iface, WLAN_REASON_UNSPECIFIED, _TRUE);
+			}
+			if (check_fwstate(&iface->mlmepriv, WIFI_UNDER_SURVEY)) {
+				rtw_indicate_scan_done(iface, 1);
+				clr_fwstate(&iface->mlmepriv, WIFI_UNDER_SURVEY);
+			}
+		}
+	}
+
+#ifdef CONFIG_CONCURRENT_MODE
+	rtw_drv_stop_vir_ifaces(dvobj);
+#endif
+	rtw_drv_stop_prim_iface(padapter);
+
+	if (rtw_hw_is_init_completed(dvobj))
+		rtw_hw_stop(dvobj);
+
+	if (dvobj->processing_dev_remove || dev_is_surprise_removed(dvobj)) {
+		_rtw_mutex_unlock(&dvobj->hw_init_mutex);
+		goto exit;
+	}
+
+	rtw_mi_reset_drv_sw(padapter);
+	dev_clr_drv_stopped(dvobj);
+	rtw_reset_continual_io_error(dvobj);
+
+	for (i = 0; i < dvobj->iface_nums; i++) {
+		if (dvobj->padapters[i] && (up_bmp & BIT(i)))
+			dvobj->padapters[i]->netif_up = _TRUE;
+	}
+
+	if (up_bmp && _mi_pm_netdev_open(padapter->pnetdev) != 0) {
+		RTW_ERR("%s: SER L2 hardware restart failed\n", __func__);
+		_rtw_mutex_unlock(&dvobj->hw_init_mutex);
+		goto exit;
+	}
+
+	_rtw_mutex_unlock(&dvobj->hw_init_mutex);
+
+	for (i = 0; i < dvobj->iface_nums; i++) {
+		_adapter *iface = dvobj->padapters[i];
+
+		if (iface && rtw_is_adapter_up(iface) &&
+		    (MLME_IS_AP(iface) || MLME_IS_MESH(iface))) {
+			rtw_netif_carrier_on(iface->pnetdev);
+			rtw_netif_wake_queue(iface->pnetdev);
+			rtw_ap_restore_network(iface);
+		}
+	}
+
+	RTW_ERR("%s: SER L2 hardware recovery completed\n", __func__);
+exit:
+	ATOMIC_SET(&dvobj->ser_l2_in_progress, 0);
 }
 
 #ifdef CONFIG_GPIO_API

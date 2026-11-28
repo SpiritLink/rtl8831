@@ -97,4 +97,9 @@ int rtw_suspend_common(_adapter *padapter);
 int rtw_resume_common(_adapter *padapter);
 int rtw_suspend_free_assoc_resource(_adapter *padapter);
 
+#ifdef PLATFORM_LINUX
+void rtw_ser_l2_recovery_work(_workitem *work);
+void rtw_trigger_ser_l2_recovery(struct dvobj_priv *dvobj);
+#endif
+
 #endif /* _OSDEP_INTF_H_ */

@@ -747,7 +747,23 @@ void phl_tx_resume_usb(struct phl_info_t *phl_info)
 void phl_rx_resume_usb(struct phl_info_t *phl_info)
 {
 	void *drv = phl_to_drvpriv(phl_info);
+	struct hci_info_t *hci_info = (struct hci_info_t *)phl_info->hci;
+	struct rtw_rx_buf_ring *rx_buf_ring = hci_info ?
+		(struct rtw_rx_buf_ring *)hci_info->rxbuf_pool : NULL;
+	struct rtw_hal_com_t *hal_com = rtw_hal_get_halcom(phl_info->hal);
+	struct bus_cap_t *bus_cap = &hal_com->bus_cap;
+
 	_os_atomic_set(drv, &phl_info->phl_sw_rx_sts, PHL_RX_STATUS_RUNNING);
+
+	if (rx_buf_ring &&
+	    !TEST_STATUS_FLAG(phl_info->phl_com->dev_state, RTW_DEV_SURPRISE_REMOVAL) &&
+	    rx_buf_ring->busy_rxbuf_list.cnt < (int)(bus_cap->in_token_num)) {
+		enum rtw_phl_status pstatus = _phl_rx_start_usb(phl_info);
+
+		if (pstatus != RTW_PHL_STATUS_SUCCESS &&
+		    pstatus != RTW_PHL_STATUS_CANNOT_IO)
+			_os_set_timer(drv, &rx_buf_ring->deferred_timer, 10);
+	}
 }
 
 void phl_trx_resume_usb(struct phl_info_t *phl_info, u8 type)
@@ -761,12 +777,33 @@ void phl_trx_resume_usb(struct phl_info_t *phl_info, u8 type)
 
 void phl_reset_tx_usb(struct phl_info_t *phl_info)
 {
-
+	os_disable_usb_out_pipes(phl_to_drvpriv(phl_info));
 }
 
 void phl_reset_rx_usb(struct phl_info_t *phl_info)
 {
+	void *drv = phl_to_drvpriv(phl_info);
+	struct hci_info_t *hci_info = (struct hci_info_t *)phl_info->hci;
+	struct rtw_rx_buf_ring *rx_buf_ring = NULL;
+	struct rtw_rx_buf *rx_buf = NULL;
+	_os_list *obj = NULL;
 
+	if (!hci_info || !hci_info->rxbuf_pool)
+		return;
+
+	rx_buf_ring = (struct rtw_rx_buf_ring *)hci_info->rxbuf_pool;
+	_phl_rx_stop_usb(phl_info);
+	os_disable_usb_in_pipes(drv);
+
+	while (rx_buf_ring->pend_rxbuf_list.cnt) {
+		obj = NULL;
+		if (pq_pop(drv, &rx_buf_ring->pend_rxbuf_list, &obj, _first, _irq)) {
+			rx_buf = (struct rtw_rx_buf *)obj;
+			phl_release_rxbuf_usb(phl_info, rx_buf, 0, RTW_RX_TYPE_MAX);
+		} else {
+			break;
+		}
+	}
 }
 
 void phl_trx_reset_usb(struct phl_info_t *phl_info, u8 type)

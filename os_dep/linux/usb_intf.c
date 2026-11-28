@@ -643,6 +643,7 @@ static int rtw_dev_suspend(struct usb_interface *pusb_intf, pm_message_t message
 	}
 
 	ret =  rtw_suspend_common(padapter);
+	_cancel_workitem_sync(&dvobj->ser_l2_work);
 	_cancel_workitem_sync(&dvobj_to_usb(dvobj)->clear_halt_work);
 
 exit:
@@ -977,6 +978,7 @@ static void rtw_dev_remove(struct usb_interface *pusb_intf)
 	RTW_INFO("+%s\n", __func__);
 
 	dvobj->processing_dev_remove = _TRUE;
+	_cancel_workitem_sync(&dvobj->ser_l2_work);
 
 	/* TODO: use rtw_os_ndevs_deinit instead at the first stage of driver's dev deinit function */
 	rtw_os_ndevs_unregister(dvobj);
