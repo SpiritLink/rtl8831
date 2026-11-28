@@ -111,6 +111,10 @@ static void _phl_watchdog_hw_done(void *drv_priv, u8 *cmd, u32 cmd_len, enum rtw
 {
 	struct phl_info_t *phl_info = (struct phl_info_t *)cmd;
 
+#ifdef CONFIG_POST_CORE_KEEP_ALIVE
+	/* Ensure WD_STATE_KEEPALIVE is cleared even if HW watchdog cmd was skipped or dropped */
+	rtw_phl_set_wdog_state_keep_alive(phl_info, false, NULL);
+#endif
 	_phl_watchdog_post_action(phl_info);
 	_phl_trigger_next_watchdog(phl_info);
 }
@@ -159,8 +163,13 @@ static void _phl_watchdog_sw_done(void *drv_priv, u8 *cmd, u32 cmd_len, enum rtw
 
 		/* send watchdog cmd to request privilege of I/O */
 		psts = _phl_watchdog_hw_cmd(phl_info, PHL_CMD_NO_WAIT, 0);
-		if (psts != RTW_PHL_STATUS_FAILURE)
+		if (psts != RTW_PHL_STATUS_FAILURE) {
 			set_timer = false;
+		} else {
+			#ifdef CONFIG_POST_CORE_KEEP_ALIVE
+			rtw_phl_set_wdog_state_keep_alive(phl_info, false, NULL);
+			#endif
+		}
 	} else {
 		#ifdef CONFIG_POST_CORE_KEEP_ALIVE
 		rtw_phl_set_wdog_state_keep_alive(phl_info, false, NULL);

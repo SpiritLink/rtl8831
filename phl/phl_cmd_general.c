@@ -269,6 +269,9 @@ _phl_cmd_general_post_phase_msg_hdlr(struct phl_info_t *phl_info, void *dispr,
 	case MSG_EVT_HW_WATCHDOG:
 	{
 		if (_skip_normal_hw_watchdog(phl_info)) {
+#ifdef CONFIG_POST_CORE_KEEP_ALIVE
+			rtw_phl_set_wdog_state_keep_alive(phl_info, false, NULL);
+#endif
 			rtw_hal_simple_watchdog(phl_info->hal, false);
 			psts = RTW_PHL_STATUS_SUCCESS;
 		} else {
