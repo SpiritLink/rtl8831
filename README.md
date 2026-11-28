@@ -3,6 +3,33 @@
 
 > 이 프로젝트는 5w 네비게이션 에서 usb wifi 동글을 이용할 때 원활한 이용을 위해 수정한 프로젝트 이다.
 
+### 타겟 환경 (현대·기아 Gen5W 네비게이션)
+
+- **타겟 아키텍처**: 32비트 ARMv7 (`ARCH=arm`, Little Endian)
+- **타겟 커널**: Linux `3.18.24-tcc`
+- **크로스 툴체인**: AOSP `arm-eabi-4.7` (`CROSS_COMPILE=arm-eabi-`, Linux x86_64 호스트 기준)
+- **지원 USB 동글 칩셋**: Realtek RTL8831BU (`0bda:b831`) / RTL8851BU (`0bda:b851`) 기반 AX900 USB Wi-Fi 동글 (ipTIME AX900MINI, AX900UA, Comfast AX900 CF-943F 등)
+
+#### 지원 타겟 머신 (Telechips SoC 2종)
+
+| 타겟 머신 | 출력 모듈 경로 | 비고 |
+|---|---|---|
+| **`tcc897x`** | `drv/tcc897x/8851bu.ko` | 구형 5W 헤드유닛 (니로 등), `tcc897x`용 커널 `.config` 및 헤더 패치 필요 |
+| **`tcc803x`** (`tcc803x-a`) | `drv/tcc803x-a/8851bu.ko` | 신형 5W 헤드유닛, `tcc803x`용 커널 `.config` 및 헤더 패치 필요 |
+
+#### 5W 네비게이션 크로스 컴파일 (`make`)
+
+- `Makefile`의 기본 플랫폼 설정(`CONFIG_PLATFORM_I386_PC = y`)을 그대로 유지한 상태에서 커맨드라인 인자로 타겟을 지정합니다(`CONFIG_PLATFORM_ARM64_PC`로 변경하지 않습니다 — Gen5W는 64비트가 아닌 32비트 `arm`입니다).
+- Linux 3.18.24 / ARMv7 / GCC 4.7 호환 패치(`strscpy` 호환, `rtw_warn_on_cnt` 32비트 원자 연산 정렬, 크로스 컴파일러 버전 판정, 기본 로그 레벨 조정)가 소스에 반영되어 있습니다.
+- 각 타겟 SoC(`tcc897x` / `tcc803x`)에 맞는 커널 설정과 헤더 패치가 완료된 `linux-3.18.24` 소스를 `KSRC`로 지정하여 빌드합니다.
+
+```bash
+make ARCH=arm CROSS_COMPILE=arm-eabi- KSRC="<패치된 linux-3.18.24 경로>" KVER=3.18.24-tcc
+arm-eabi-strip --strip-unneeded 8851bu.ko
+```
+
+---
+
 This is for generic USB AX900 realtek devices that use the Realtek 8851bu or 8831bu chipsets.
 
 Examples include: 
