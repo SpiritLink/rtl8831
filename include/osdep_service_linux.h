@@ -1111,6 +1111,12 @@ static inline void rtw_dump_stack(void)
 #endif
 #endif /* CONFIG_PCI_HCI */
 
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(4, 3, 0))
+#ifndef strscpy
+#define strscpy strlcpy
+#endif
+#endif
+
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 17, 0))
 #define dev_addr_mod(dev, offset, addr, len) _rtw_memcpy(&dev->dev_addr[offset], addr, len)
 #endif

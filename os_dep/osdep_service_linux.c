@@ -879,11 +879,13 @@ inline u32 rtw_random32(void)
 #endif
 }
 
+static ATOMIC_T rtw_warn_on_atomic = ATOMIC_INIT(0);
 u16 rtw_warn_on_cnt;
-void rtw_warn_on(bool condition){
-	if(condition){
+void rtw_warn_on(bool condition)
+{
+	if (condition) {
 		WARN_ON(condition);
-		ATOMIC_INC((ATOMIC_T *)&rtw_warn_on_cnt);
+		rtw_warn_on_cnt = (u16)ATOMIC_INC_RETURN(&rtw_warn_on_atomic);
 	}
 }
 

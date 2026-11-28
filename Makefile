@@ -30,7 +30,8 @@ EXTRA_CFLAGS += -Wno-self-assign
 EXTRA_CFLAGS += -Wno-header-guard
 endif
 
-GCC_VER_49 := $(shell echo `$(CC) -dumpversion | cut -f1-2 -d.` \>= 4.9 | bc )
+TARGET_CC := $(if $(CROSS_COMPILE),$(CROSS_COMPILE)gcc,$(CC))
+GCC_VER_49 := $(shell echo `$(TARGET_CC) -dumpversion 2>/dev/null | cut -f1-2 -d.` \>= 4.9 | bc 2>/dev/null)
 ifeq ($(GCC_VER_49),1)
 EXTRA_CFLAGS += -Wno-date-time	# Fix compile error && warning on gcc 4.9 and later
 endif
@@ -153,10 +154,10 @@ endif
 
 ########################## Debug ###########################
 CONFIG_RTW_DEBUG = y
-# default log level is _DRV_INFO_ = 4,
+# default log level is _DRV_ERR_ = 2 for embedded targets (4 = _DRV_INFO_),
 # please refer to "How_to_set_driver_debug_log_level.doc" to set the available level.
-CONFIG_RTW_LOG_LEVEL = 4
-CONFIG_RTW_PHL_LOG_LEVEL = 4
+CONFIG_RTW_LOG_LEVEL = 2
+CONFIG_RTW_PHL_LOG_LEVEL = 2
 
 # CONFIG_RTW_APPEND_LOGLEVEL decide if append kernel log level to each messages.
 # default "n" for don't append.
