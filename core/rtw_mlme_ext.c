@@ -13227,14 +13227,21 @@ void rtw_set_external_auth_status(_adapter *padapter,
 	struct wiphy *wiphy = adapter_to_wiphy(padapter);
 	struct rtw_external_auth_params params;
 
+	if (!data || len < (64 + PMKID_LEN))
+		return;
+
+	_rtw_memset(&params, 0, sizeof(params));
 	/* convert data to external_auth_params */
 	params.action = RTW_GET_BE32((u8 *)data);
 	_rtw_memcpy(&params.bssid, (u8 *)data + 4, ETH_ALEN);
 	_rtw_memcpy(&params.ssid.ssid, (u8 *)data + 10, WLAN_SSID_MAXLEN);
 	params.ssid.ssid_len = RTW_GET_BE64((u8 *)data + 42);
+	if (params.ssid.ssid_len > sizeof(params.ssid.ssid))
+		params.ssid.ssid_len = sizeof(params.ssid.ssid);
 	params.key_mgmt_suite = RTW_GET_BE32((u8 *)data + 58);
 	params.status = RTW_GET_BE16((u8 *)data + 62);
 	_rtw_memcpy(&params.pmkid, (u8 *)data + 64, PMKID_LEN);
+	params.has_pmkid = _TRUE;
 
 	rtw_cfg80211_external_auth_status(wiphy, dev, &params);
 #endif /* CONFIG_IOCTL_CFG80211 */

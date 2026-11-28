@@ -256,6 +256,7 @@ struct rtw_external_auth_params {
 	unsigned int key_mgmt_suite;
 	u16 status;
 	u8 pmkid[PMKID_LEN];
+	u8 has_pmkid;
 };
 
 bool rtw_cfg80211_is_connect_requested(_adapter *adapter);

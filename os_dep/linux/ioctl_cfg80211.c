@@ -6766,15 +6766,18 @@ static int	cfg80211_rtw_assoc(struct wiphy *wiphy, struct net_device *ndev,
 
 void rtw_cfg80211_external_auth_request(_adapter *padapter, union recv_frame *rframe)
 {
-	struct rtw_external_auth_params params;
 	struct wireless_dev *wdev = padapter->rtw_wdev;
 	struct net_device *netdev = wdev_to_ndev(wdev);
 	struct _ADAPTER_LINK *padapter_link = GET_PRIMARY_LINK(padapter);
 	struct link_mlme_ext_priv *pmlmeext = &(padapter_link->mlmeextpriv);
 	struct link_mlme_ext_info *pmlmeinfo = &(pmlmeext->mlmext_info);
-
+#if (KERNEL_VERSION(4, 17, 0) <= LINUX_VERSION_CODE) \
+    || defined(CONFIG_KERNEL_PATCH_EXTERNAL_AUTH)
+	struct cfg80211_external_auth_params params;
+#else
 	u8 frame[256] = { 0 };
 	uint frame_len = 24;
+#endif
 	s32 freq = 0;
 
 	/* rframe, in this case is null point */
@@ -6787,16 +6790,17 @@ void rtw_cfg80211_external_auth_request(_adapter *padapter, union recv_frame *rf
 
 #if (KERNEL_VERSION(4, 17, 0) <= LINUX_VERSION_CODE) \
     || defined(CONFIG_KERNEL_PATCH_EXTERNAL_AUTH)
-	params.action = EXTERNAL_AUTH_START;
+	_rtw_memset(&params, 0, sizeof(params));
+	params.action = NL80211_EXTERNAL_AUTH_START;
 	_rtw_memcpy(params.bssid, get_my_bssid(&pmlmeinfo->network), ETH_ALEN);
-	params.ssid.ssid_len = pmlmeinfo->network.Ssid.SsidLength;
+	params.ssid.ssid_len = min_t(size_t, pmlmeinfo->network.Ssid.SsidLength,
+		sizeof(params.ssid.ssid));
 	_rtw_memcpy(params.ssid.ssid, pmlmeinfo->network.Ssid.Ssid,
-		pmlmeinfo->network.Ssid.SsidLength);
+		params.ssid.ssid_len);
 	params.key_mgmt_suite = 0x8ac0f00;
 
 	RTW_INFO("external auth: use kernel API: cfg80211_external_auth_request()\n");
-	cfg80211_external_auth_request(netdev,
-		(struct cfg80211_external_auth_params *)&params, GFP_ATOMIC);
+	cfg80211_external_auth_request(netdev, &params, GFP_ATOMIC);
 #elif (KERNEL_VERSION(2, 6, 37) <= LINUX_VERSION_CODE)
 	set_frame_sub_type(frame, WIFI_AUTH);
 
@@ -10791,12 +10795,28 @@ int rtw_hostapd_acs_dump_survey(struct wiphy *wiphy, struct net_device *netdev, 
 int cfg80211_rtw_external_auth(struct wiphy *wiphy, struct net_device *dev,
 	struct cfg80211_external_auth_params *params)
 {
-	_adapter *padapter = (_adapter *)rtw_netdev_priv(dev);
+	struct rtw_external_auth_params rtw_params;
 
 	RTW_INFO(FUNC_NDEV_FMT"\n", FUNC_NDEV_ARG(dev));
 
-	rtw_cfg80211_external_auth_status(wiphy, dev,
-		(struct rtw_external_auth_params *)params);
+	_rtw_memset(&rtw_params, 0, sizeof(rtw_params));
+	rtw_params.action = (params->action == NL80211_EXTERNAL_AUTH_START) ?
+		EXTERNAL_AUTH_START : EXTERNAL_AUTH_ABORT;
+	_rtw_memcpy(rtw_params.bssid, params->bssid, ETH_ALEN);
+	rtw_params.ssid.ssid_len = min_t(size_t, params->ssid.ssid_len,
+		sizeof(rtw_params.ssid.ssid));
+	_rtw_memcpy(rtw_params.ssid.ssid, params->ssid.ssid,
+		rtw_params.ssid.ssid_len);
+	rtw_params.key_mgmt_suite = params->key_mgmt_suite;
+	rtw_params.status = params->status;
+#if (KERNEL_VERSION(5, 1, 0) <= LINUX_VERSION_CODE)
+	if (params->pmkid) {
+		_rtw_memcpy(rtw_params.pmkid, params->pmkid, PMKID_LEN);
+		rtw_params.has_pmkid = _TRUE;
+	}
+#endif
+
+	rtw_cfg80211_external_auth_status(wiphy, dev, &rtw_params);
 
 	return 0;
 }
@@ -10817,8 +10837,8 @@ void rtw_cfg80211_external_auth_status(struct wiphy *wiphy, struct net_device *d
 	RTW_INFO("SAE: action: %u, status: %u\n", params->action, params->status);
 	if (params->status == WLAN_STATUS_SUCCESS) {
 		RTW_INFO("bssid: "MAC_FMT"\n", MAC_ARG(params->bssid));
-		RTW_INFO("SSID: [%s]\n",
-			((params->ssid.ssid_len == 0) ? "" : (char *)params->ssid.ssid));
+		RTW_INFO("SSID: [%.*s]\n",
+			(int)params->ssid.ssid_len, (char *)params->ssid.ssid);
 		RTW_INFO("suite: 0x%08x\n", params->key_mgmt_suite);
 	}
 
@@ -10832,9 +10852,8 @@ void rtw_cfg80211_external_auth_status(struct wiphy *wiphy, struct net_device *d
 		psta->state |= WIFI_FW_AUTH_SUCCESS;
 		psta->expire_to = padapter->stapriv.assoc_to;
 
-		/* ToDo: Kernel v5.1 pmkid is pointer */
-		/* RTW_INFO_DUMP("PMKID:", params->pmkid, PMKID_LEN); */
-		_rtw_set_pmksa(dev, params->bssid, params->pmkid);
+		if (params->has_pmkid)
+			_rtw_set_pmksa(dev, params->bssid, params->pmkid);
 
 		_rtw_spinlock_bh(&psta->lock);
 		if ((psta->auth_len != 0) && (psta->pauth_frame != NULL)) {
