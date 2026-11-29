@@ -28,6 +28,41 @@ make ARCH=arm CROSS_COMPILE=arm-eabi- KSRC="<패치된 linux-3.18.24 경로>" KV
 arm-eabi-strip --strip-unneeded 8851bu.ko
 ```
 
+#### 사전 검증 및 테스트 방법
+
+실차 헤드유닛에 적용하기 전, USB 동글 보유 여부에 따라 아래 단계별로 드라이버를 검증할 수 있습니다.
+
+##### 1) USB 동글이 없을 때 (오프라인 · 에뮬레이션 검증)
+
+- **1단계 — 커널 심볼·ABI 전수 비교**
+  - `modinfo 8851bu.ko`: `vermagic=3.18.24-tcc SMP preempt mod_unload ARMv7 p2v8`, `license=GPL`, USB alias(`0bda:b831`, `0bda:b851`) 일치 여부 확인
+  - `readelf -A 8851bu.ko`: ARMv7 / Thumb-2 EABI(`Tag_CPU_arch: v7`, `Tag_CPU_name: "7-A"`, `Tag_THUMB_ISA_use: Thumb-2`) 확인
+  - `readelf -SW 8851bu.ko`: `.gnu.linkonce.this_module` 섹션 크기(`0x154`)가 기존 `tcc897x`/`tcc803x` 모듈(`88x2bu.ko`)과 일치하는지 확인
+  - `readelf -Ws 8851bu.ko`: 미해결(`UND`) 커널 심볼을 실제 빌드된 `linux-3.18.24-tcc` `Module.symvers`와 대조해 **미해결 심볼 0건** 확인 (`tcc803x`는 `.config`의 `CONFIG_TRACING`, `CONFIG_HIGHMEM`, `CONFIG_CFG80211`, `CONFIG_SLUB`, `CONFIG_USB`, `CONFIG_CC_STACKPROTECTOR_REGULAR` 활성화 여부 함께 확인)
+- **2단계 — QEMU ARMv7 (`vexpress-a9`) 커널 부팅 및 모듈 적재·해제 테스트**
+  - 빌드한 `linux-3.18.24-tcc` `zImage`와 `vexpress-v2p-ca9.dtb`, 정적 ARMv7 `busybox` initramfs로 `qemu-system-arm -M vexpress-a9 -m 512M -smp 2 -nographic` 부팅
+  - `insmod 8851bu.ko ifname=wlan0 if2name=p2p0` → `/proc/modules` `Live` 상태, 모듈 파라미터, `/sys/bus/usb/drivers/rtl8851bu` 등록 확인
+  - `rmmod 8851bu` (`MSTAT` 메모리 누수 0) 및 `if2name=kpp%d` 재적재/해제 사이클, 타 USB Wi-Fi 드라이버(`88x2bu.ko` 등)와의 교체 및 동시 적재 충돌 없음 확인
+  - `dmesg` 내 `Oops`, `BUG:`, `Call trace`, `Unknown symbol`, `Invalid module format`, `Alignment trap` **0건** 확인
+
+##### 2) USB 동글이 있을 때 (실물 장치 · USB 패스스루 검증)
+
+- **3단계 — 호스트 USB 디스크립터 및 초기 모드 확인**
+  - macOS(`ioreg -l -w 0 -n "802.11ax WLAN Adapter" -r` / `system_profiler SPUSBDataType`) 또는 Linux(`lsusb -v`)로 초기 VID:PID(가상 CD-ROM `0bda:1a2b`/`0bda:a192` 또는 Wi-Fi `0bda:b831`/`0bda:b851`), USB 2.0 High-Speed(`480Mbps`), 인터페이스 클래스(`bInterfaceClass=ff`, `bInterfaceSubClass=ff`, `bInterfaceProtocol=ff`) 및 엔드포인트 구성을 확인하고 `os_dep/linux/usb_intf.c` 테이블과 일치하는지 점검
+- **4단계 — QEMU USB 패스스루 실물 프로브·펌웨어·인터페이스 기동 테스트**
+  - 검증 대상 `8851bu.ko`는 변경 없이 유지한 채, 동일 `vermagic`(`3.18.24-tcc`)에 `ARCH_VIRT` + `PCI_HOST_GENERIC` + `USB_EHCI_PCI`만 추가한 테스트 전용 커널로 실물 동글을 패스스루 실행:
+    ```bash
+    qemu-system-arm -M virt,gic-version=2,highmem=off -cpu cortex-a15 -m 512M -smp 2 -nographic \
+      -kernel zImage-3.18.24-tcc-usb -initrd step4_initramfs.cpio.gz \
+      -append "console=ttyAMA0 rdinit=/init panic=-1" \
+      -device usb-ehci,id=ehci -device usb-host,bus=ehci.0,vendorid=0x0bda,productid=0xb831
+    ```
+  - 실제 USB 장치 열거(가상 CD-ROM 모드인 경우 `usb_modeswitch -K` 또는 `kp-modeswitch`로 Wi-Fi 모드 전환 포함) 후 아래 사이클 검증:
+    1. `insmod 8851bu.ko ifname=wlan0 if2name='kpp%d'` → 칩 프로브, eFuse/MAC 읽기, `/sys/class/net/wlan0`(`phy80211`) 및 `/sys/bus/usb/drivers/rtl8851bu/` 바인딩 확인
+    2. `ifconfig wlan0 192.168.43.1 netmask 255.255.255.0 up` → 내장 펌웨어 다운로드(`FW version ... Ready`) 및 인터페이스 `UP` / `down` 동작 확인
+    3. `rmmod 8851bu` (`MSTAT` 잔여 할당 0) → `USBDEVFS_RESET` 리셋 후 2차 `insmod` → `up` → `down` → `rmmod` 연속 사이클 통과 확인
+    4. 전체 `dmesg` 내 `Oops`, `BUG:`, `Call trace`, `Unknown symbol`, `Invalid module format`, `Alignment trap` **0건** 확인
+
 ---
 
 This is for generic USB AX900 realtek devices that use the Realtek 8851bu or 8831bu chipsets.
