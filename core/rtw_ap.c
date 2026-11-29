@@ -456,14 +456,9 @@ static int issue_aka_chk_frame(_adapter *adapter, struct sta_info *psta)
 
 	if (MLME_IS_AP(adapter)) {
 		/* issue null data to check sta alive */
-		if (psta->state & WIFI_SLEEP_STATE)
-			ret = issue_nulldata(adapter,
-					psta->padapter_link,
-					target_addr, 0, 1, 50);
-		else
-			ret = issue_nulldata(adapter,
-					psta->padapter_link,
-					target_addr, 0, 3, 50);
+		ret = issue_nulldata(adapter,
+				psta->padapter_link,
+				target_addr, 0, 3, 50);
 	}
 
 #ifdef CONFIG_RTW_MESH
@@ -572,6 +567,14 @@ void expire_timeout_post_chk(_adapter *padapter, u32 ap_chk_sta_bmp)
 			if (ret == _SUCCESS) {
 				RTW_INFO(FUNC_ADPT_FMT" asoc check, "MAC_FMT" is alive\n"
 					, FUNC_ADPT_ARG(padapter), MAC_ARG(psta->phl_sta->mac_addr));
+				if (psta->state & WIFI_STA_ALIVE_CHK_STATE) {
+					psta->state &= ~WIFI_STA_ALIVE_CHK_STATE;
+					if (psta->sleepq_len == 0 &&
+					    rtw_tim_map_is_set(padapter, pstapriv->tim_bitmap, psta->phl_sta->aid)) {
+						rtw_tim_map_clear(padapter, pstapriv->tim_bitmap, psta->phl_sta->aid);
+						rtw_update_beacon(padapter, padapter_link, _TIM_IE_, NULL, _TRUE, 0);
+					}
+				}
 				psta->expire_to = pstapriv->expire_to;
 				psta->keep_alive_trycnt = 0;
 				continue;
@@ -849,8 +852,8 @@ void expire_timeout_chk(_adapter *padapter, u32 *ap_chk_sta_bmp)
 							padapter_link,
 							_TIM_IE_, NULL, _TRUE, 0);
 
-					if (!padapter->mlmeextpriv.active_keep_alive_check)
-						continue;
+					/* Wait at least one beacon period for sleeping STA to wake up before active probing */
+					continue;
 				}
 			}
 

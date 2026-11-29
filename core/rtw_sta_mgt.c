@@ -316,7 +316,7 @@ u32	_rtw_init_sta_priv(struct	sta_priv *pstapriv)
 	/* pstapriv->expire_to = 900; */ /* 900*2 = 1800 sec = 30 min, expire after no any traffic. */
 	/* pstapriv->expire_to = 30; */ /* 30*2 = 60 sec = 1 min, expire after no any traffic. */
 #ifdef CONFIG_ACTIVE_KEEP_ALIVE_CHECK
-	pstapriv->expire_to = 3; /* 3*2 = 6 sec */
+	pstapriv->expire_to = 15; /* 15*2 = 30 sec */
 #else
 	pstapriv->expire_to = 60;/* 60*2 = 120 sec = 2 min, expire after no any traffic. */
 #endif
