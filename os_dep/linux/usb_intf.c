@@ -1001,7 +1001,6 @@ static void rtw_dev_remove(struct usb_interface *pusb_intf)
 #if defined(CONFIG_HAS_EARLYSUSPEND) || defined(CONFIG_ANDROID_POWER)
 	rtw_unregister_early_suspend(pwrctl);
 #endif
-	dev_set_drv_stopped(adapter_to_dvobj(padapter));	/*for stop thread*/
 #if 0 /*#ifdef CONFIG_CORE_CMD_THREAD*/
 	rtw_stop_cmd_thread(padapter);
 #endif
@@ -1013,6 +1012,7 @@ static void rtw_dev_remove(struct usb_interface *pusb_intf)
 
 	if (rtw_hw_is_init_completed(dvobj)) 
 		rtw_hw_stop(dvobj);
+	dev_set_drv_stopped(adapter_to_dvobj(padapter));	/*for stop thread*/
 	dev_set_surprise_removed(dvobj);
 	_cancel_workitem_sync(&dvobj_to_usb(dvobj)->clear_halt_work);
 

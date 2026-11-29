@@ -1864,7 +1864,8 @@ void rtw_phl_wifi_role_free(void *phl, u8 role_idx)
 
 	if (phl_wifi_role_stop(phl_info, wrole) != RTW_PHL_STATUS_SUCCESS) {
 		PHL_ERR("%s role_stop failed :%d\n", __func__, role_idx);
-		_os_warn_on(1);
+		if (!TEST_STATUS_FLAG(phl_com->dev_state, RTW_DEV_SURPRISE_REMOVAL))
+			_os_warn_on(1);
 	}
 
 	if (phl_wifi_role_free_stainfo_sw(phl_info, wrole) != RTW_PHL_STATUS_SUCCESS) {
