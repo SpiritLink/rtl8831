@@ -2939,7 +2939,7 @@ void rtw_is_rxff_hang(_adapter *padapter, struct rxff_hang_info *prxff_hang_info
 	u8 chk_cnt = 0;
 	enum rtw_phl_status psts;
 
-	if (RTW_CANNOT_IO(pdvobjpriv) || !rtw_mi_check_status(padapter, MI_LINKED))
+	if (RTW_CANNOT_IO(pdvobjpriv) || !rtw_is_adapter_up(padapter) || !rtw_mi_check_status(padapter, MI_LINKED))
 		return;
 
 	if (prxff_hang_info->rx_cnt != prxff_hang_info->last_rx_cnt) {
