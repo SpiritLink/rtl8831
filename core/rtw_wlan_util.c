@@ -3012,6 +3012,9 @@ void rtw_process_bar_frame(_adapter *padapter, union recv_frame *precv_frame)
 	u8 tid = 0;
 	u16 start_seq=0;
 
+	if (precv_frame->u.hdr.len < 20)
+		goto exit;
+
 	psta = rtw_get_stainfo(pstapriv, get_addr2_ptr(pframe));
 	if (psta == NULL)
 		goto exit;

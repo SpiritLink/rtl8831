@@ -606,7 +606,7 @@ out:
 	          r->head_seq_num, r->tid);
 }
 
-#define HT_RX_REORDER_BUF_TIMEOUT_MS 500
+#define HT_RX_REORDER_BUF_TIMEOUT_MS 100
 
 /*
  * If the MPDU at head_seq_num is ready,
@@ -639,6 +639,7 @@ static void phl_reorder_release(struct phl_info_t *phl_info,
 	/* ref ieee80211_sta_reorder_release() and wil_reorder_release() */
 
 	int index, j;
+	u32 timeout_ms = HT_RX_REORDER_BUF_TIMEOUT_MS;
 
 	/* release the buffer until next missing frame */
 	index = reorder_index(r, r->head_seq_num);
@@ -649,15 +650,19 @@ static void phl_reorder_release(struct phl_info_t *phl_info,
 		 */
 		u32 cur_time = _os_get_cur_time_ms();
 		int skipped = 1;
+		s32 remain_ms;
 		for (j = (index + 1) % r->buf_size; j != index;
 			j = (j + 1) % r->buf_size) {
 			if (!r->reorder_buf[j]) {
 				skipped++;
 				continue;
 			}
-			if (skipped && (s32)(r->reorder_time[j] +
-				HT_RX_REORDER_BUF_TIMEOUT_MS - cur_time) > 0)
+			remain_ms = (s32)(r->reorder_time[j] +
+				HT_RX_REORDER_BUF_TIMEOUT_MS - cur_time);
+			if (skipped && remain_ms > 0) {
+				timeout_ms = (u32)remain_ms;
 				goto set_release_timer;
+			}
 
 			PHL_TRACE(COMP_PHL_RECV, _PHL_INFO_, "release an RX reorder frame due to timeout on earlier frames\n");
 
@@ -682,9 +687,14 @@ static void phl_reorder_release(struct phl_info_t *phl_info,
 
 set_release_timer:
 
+		if (timeout_ms == 0)
+			timeout_ms = 1;
+		else if (timeout_ms > HT_RX_REORDER_BUF_TIMEOUT_MS)
+			timeout_ms = HT_RX_REORDER_BUF_TIMEOUT_MS;
+
 		if (!r->removed)
 			_os_set_timer(r->drv_priv, &r->sta->reorder_timer,
-			              HT_RX_REORDER_BUF_TIMEOUT_MS);
+			              timeout_ms);
 	}
 }
 
@@ -1324,10 +1334,14 @@ void rtw_phl_rx_bar(void *phl, struct rtw_phl_stainfo_t *sta, u8 tid, u16 seq)
 			  __func__, seq, r->head_seq_num, tid);
 
 	phl_release_reorder_frames(phl_info, r, seq, &frames);
+	phl_reorder_release(phl_info, r, &frames);
 
 	_os_spinunlock(drv_priv, &sta->tid_rx_lock, _bh, NULL);
 
 	phl_handle_rx_frame_list(phl_info, &frames);
+#ifdef PHL_RX_BATCH_IND
+	_phl_indic_new_rxpkt(phl_info);
+#endif
 }
 
 enum rtw_phl_status
