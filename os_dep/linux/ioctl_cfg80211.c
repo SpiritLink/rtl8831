@@ -1263,9 +1263,11 @@ static int rtw_cfg80211_ap_set_encryption(struct net_device *dev, struct ieee_pa
 					, FUNC_ADPT_ARG(padapter), param->u.crypt.idx, param->u.crypt.key_len);
 				psecuritypriv->dot118021XGrpPrivacy = _TKIP_;
 				_rtw_memcpy(lsecuritypriv->dot118021XGrpKey[param->u.crypt.idx].skey,  param->u.crypt.key, (param->u.crypt.key_len > 16 ? 16 : param->u.crypt.key_len));
-				/* set mic key */
-				_rtw_memcpy(lsecuritypriv->dot118021XGrptxmickey[param->u.crypt.idx].skey, &(param->u.crypt.key[16]), 8);
-				_rtw_memcpy(lsecuritypriv->dot118021XGrprxmickey[param->u.crypt.idx].skey, &(param->u.crypt.key[24]), 8);
+				if (param->u.crypt.key_len >= 32) {
+					/* set mic key */
+					_rtw_memcpy(lsecuritypriv->dot118021XGrptxmickey[param->u.crypt.idx].skey, &(param->u.crypt.key[16]), 8);
+					_rtw_memcpy(lsecuritypriv->dot118021XGrprxmickey[param->u.crypt.idx].skey, &(param->u.crypt.key[24]), 8);
+				}
 				psecuritypriv->busetkipkey = _TRUE;
 
 			} else if (strcmp(param->u.crypt.alg, "CCMP") == 0) {
@@ -1314,30 +1316,33 @@ static int rtw_cfg80211_ap_set_encryption(struct net_device *dev, struct ieee_pa
 					, FUNC_ADPT_ARG(padapter), param->u.crypt.idx, param->u.crypt.key_len);
 				psecuritypriv->dot11wCipher = _BIP_GMAC_128_;
 				_rtw_memcpy(lsecuritypriv->dot11wBIPKey[param->u.crypt.idx].skey,
-					param->u.crypt.key, param->u.crypt.key_len);
+					param->u.crypt.key, (param->u.crypt.key_len > 16 ? 16 : param->u.crypt.key_len));
 				lsecuritypriv->dot11wBIPKeyid = param->u.crypt.idx;
 				lsecuritypriv->dot11wBIPtxpn.val = RTW_GET_LE64(param->u.crypt.seq);
 				lsecuritypriv->binstallBIPkey = _TRUE;
+				rtw_ap_set_group_key(padapter, padapter_link, lsecuritypriv->dot11wBIPKey[param->u.crypt.idx].skey, psecuritypriv->dot11wCipher, param->u.crypt.idx);
 				goto exit;
 			} else if (strcmp(param->u.crypt.alg, "BIP_GMAC_256") == 0) {
 				RTW_INFO(FUNC_ADPT_FMT" set TX GMAC-256 IGTK idx:%u, len:%u\n"
 					, FUNC_ADPT_ARG(padapter), param->u.crypt.idx, param->u.crypt.key_len);
 				psecuritypriv->dot11wCipher = _BIP_GMAC_256_;
 				_rtw_memcpy(lsecuritypriv->dot11wBIPKey[param->u.crypt.idx].skey,
-					param->u.crypt.key, param->u.crypt.key_len);
+					param->u.crypt.key, (param->u.crypt.key_len > 32 ? 32 : param->u.crypt.key_len));
 				lsecuritypriv->dot11wBIPKeyid = param->u.crypt.idx;
 				lsecuritypriv->dot11wBIPtxpn.val = RTW_GET_LE64(param->u.crypt.seq);
 				lsecuritypriv->binstallBIPkey = _TRUE;
+				rtw_ap_set_group_key(padapter, padapter_link, lsecuritypriv->dot11wBIPKey[param->u.crypt.idx].skey, psecuritypriv->dot11wCipher, param->u.crypt.idx);
 				goto exit;
 			} else if (strcmp(param->u.crypt.alg, "BIP_CMAC_256") == 0) {
 				RTW_INFO(FUNC_ADPT_FMT" set TX CMAC-256 IGTK idx:%u, len:%u\n"
 					, FUNC_ADPT_ARG(padapter), param->u.crypt.idx, param->u.crypt.key_len);
 				psecuritypriv->dot11wCipher = _BIP_CMAC_256_;
 				_rtw_memcpy(lsecuritypriv->dot11wBIPKey[param->u.crypt.idx].skey,
-					param->u.crypt.key, param->u.crypt.key_len);
+					param->u.crypt.key, (param->u.crypt.key_len > 32 ? 32 : param->u.crypt.key_len));
 				lsecuritypriv->dot11wBIPKeyid = param->u.crypt.idx;
 				lsecuritypriv->dot11wBIPtxpn.val = RTW_GET_LE64(param->u.crypt.seq);
 				lsecuritypriv->binstallBIPkey = _TRUE;
+				rtw_ap_set_group_key(padapter, padapter_link, lsecuritypriv->dot11wBIPKey[param->u.crypt.idx].skey, psecuritypriv->dot11wCipher, param->u.crypt.idx);
 				goto exit;
 			#endif /* CONFIG_IEEE80211W */
 
@@ -1395,9 +1400,11 @@ static int rtw_cfg80211_ap_set_encryption(struct net_device *dev, struct ieee_pa
 					, FUNC_ADPT_ARG(padapter), MAC_ARG(psta->phl_sta->mac_addr)
 					, param->u.crypt.idx, param->u.crypt.key_len);
 				psta->dot118021XPrivacy = _TKIP_;
-				/* set mic key */
-				_rtw_memcpy(psta->dot11tkiptxmickey.skey, &(param->u.crypt.key[16]), 8);
-				_rtw_memcpy(psta->dot11tkiprxmickey.skey, &(param->u.crypt.key[24]), 8);
+				if (param->u.crypt.key_len >= 32) {
+					/* set mic key */
+					_rtw_memcpy(psta->dot11tkiptxmickey.skey, &(param->u.crypt.key[16]), 8);
+					_rtw_memcpy(psta->dot11tkiprxmickey.skey, &(param->u.crypt.key[24]), 8);
+				}
 				psecuritypriv->busetkipkey = _TRUE;
 
 			} else if (strcmp(param->u.crypt.alg, "CCMP") == 0) {
@@ -1439,7 +1446,7 @@ static int rtw_cfg80211_ap_set_encryption(struct net_device *dev, struct ieee_pa
 			psta->dot11rxpn.val = RTW_GET_LE64(param->u.crypt.seq);
 			if (rtw_pn_to_iv(param->u.crypt.seq,
 			    iv, param->u.crypt.idx,
-			    padapter->securitypriv.dot11PrivacyAlgrthm)) {
+			    psta->dot118021XPrivacy)) {
 				struct stainfo_rxcache *prxcache = &psta->sta_recvpriv.rxcache;
 				int i;
 

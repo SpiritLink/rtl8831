@@ -2886,7 +2886,7 @@ u8 rtw_ap_set_sta_key(_adapter *adapter, const u8 *addr, u8 alg, const u8 *key, 
 		_rtw_memcpy(param.key, key, 16);
 	param.gk = gk;
 
-	set_stakey_hdl(adapter, &param, PHL_CMD_NO_WAIT, 0);
+	set_stakey_hdl(adapter, &param, PHL_CMD_WAIT, 1000);
 exit:
 	return res;
 }
@@ -2938,13 +2938,22 @@ static int rtw_ap_set_key(_adapter *padapter, struct _ADAPTER_LINK *padapter_lin
 	case _GCMP_:
 	#ifdef CONFIG_IEEE80211W
 	case _BIP_CMAC_128_:
+	case _BIP_GMAC_128_:
+	#endif
+		keylen = 16;
+		break;
+	#ifdef CONFIG_IEEE80211W
+	case _BIP_CMAC_256_:
+	case _BIP_GMAC_256_:
+		keylen = 32;
+		break;
 	#endif
 	default:
 		keylen = 16;
 	}
 
 	_rtw_memcpy(&(setkeyparm.key[0]), key, keylen);
-	setkey_hdl(padapter, padapter_link, &setkeyparm, PHL_CMD_NO_WAIT, 0);
+	setkey_hdl(padapter, padapter_link, &setkeyparm, PHL_CMD_WAIT, 1000);
 
 exit:
 	return res;
