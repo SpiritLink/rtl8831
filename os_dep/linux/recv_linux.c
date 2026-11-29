@@ -352,8 +352,8 @@ static int napi_recv(_adapter *padapter, int budget)
 			rx_ok = _TRUE;
 
 next:
+		work_done++;
 		if (rx_ok == _TRUE) {
-			work_done++;
 			DBG_COUNTER(padapter->rx_logs.os_netif_ok);
 		} else {
 			DBG_COUNTER(padapter->rx_logs.os_netif_err);
