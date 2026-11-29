@@ -766,6 +766,38 @@ void phl_rx_resume_usb(struct phl_info_t *phl_info)
 	}
 }
 
+void rtw_phl_usb_rx_refill(void *phl)
+{
+	struct phl_info_t *phl_info = (struct phl_info_t *)phl;
+	void *drv;
+	struct hci_info_t *hci_info;
+	struct rtw_rx_buf_ring *rx_buf_ring;
+	struct rtw_hal_com_t *hal_com;
+	struct bus_cap_t *bus_cap;
+
+	if (!phl_info || !phl_info->phl_com || !phl_info->hal)
+		return;
+
+	if (phl_datapath_chk_trx_pause(phl_info, PHL_CTRL_RX) ||
+	    TEST_STATUS_FLAG(phl_info->phl_com->dev_state, RTW_DEV_SURPRISE_REMOVAL))
+		return;
+
+	drv = phl_to_drvpriv(phl_info);
+	hci_info = (struct hci_info_t *)phl_info->hci;
+	rx_buf_ring = hci_info ? (struct rtw_rx_buf_ring *)hci_info->rxbuf_pool : NULL;
+	hal_com = rtw_hal_get_halcom(phl_info->hal);
+	bus_cap = &hal_com->bus_cap;
+
+	if (rx_buf_ring &&
+	    rx_buf_ring->busy_rxbuf_list.cnt < (int)(bus_cap->in_token_num)) {
+		enum rtw_phl_status pstatus = _phl_rx_start_usb(phl_info);
+
+		if (pstatus != RTW_PHL_STATUS_SUCCESS &&
+		    pstatus != RTW_PHL_STATUS_CANNOT_IO)
+			_os_set_timer(drv, &rx_buf_ring->deferred_timer, 10);
+	}
+}
+
 void phl_trx_resume_usb(struct phl_info_t *phl_info, u8 type)
 {
 	if (PHL_CTRL_TX & type)

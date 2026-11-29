@@ -120,10 +120,9 @@ int usbctrl_vendorreq(struct dvobj_priv *pdvobjpriv, u8 request, u16 value, u16 
 			}
 
 			if (status < 0) {
-				if (status == (-ESHUTDOWN)	|| status == -ENODEV)
+				if (status == (-ESHUTDOWN) || status == -ENODEV) {
 					dev_set_surprise_removed(pdvobjpriv);
-				else {
-
+					break;
 				}
 			} else { /* status != len && status >= 0 */
 				if (status > 0) {
@@ -306,13 +305,16 @@ void rtw_usb_clear_halt_work(_workitem *work)
 				rtw_phl_tx_req_notify(dvobj->phl);
 		}
 
-		if (test_and_clear_bit(ep, &usb_data->halted_in_ep_bmp)) {
+		if (test_bit(ep, &usb_data->halted_in_ep_bmp)) {
 			err = usb_clear_halt(pusbdev, usb_rcvbulkpipe(pusbdev, ep));
+			clear_bit(ep, &usb_data->halted_in_ep_bmp);
 			RTW_INFO("%s: clear IN ep %d halt, err=%d\n", __func__, ep, err);
 			if (err == -ENODEV || err == -ESHUTDOWN) {
 				dev_set_surprise_removed(dvobj);
 				return;
 			}
+			if (!err && dvobj->phl)
+				rtw_phl_usb_rx_refill(dvobj->phl);
 		}
 	}
 }
@@ -677,6 +679,12 @@ u32 rtw_usb_read_port(void *d, void *rxobj,
 	literecvbuf->phl_buf_ptr = rxobj;
 
 	pipe = bulkid2pipe(dvobj, bulk_id, _FALSE);
+
+	if (usb_pipeendpoint(pipe) < 16 &&
+	    test_bit(usb_pipeendpoint(pipe), &usb_data->halted_in_ep_bmp)) {
+		ret = RTW_PHL_STATUS_FAILURE;
+		goto exit;
+	}
 
 	if (bulk_id == REALTEK_USB_BULK_IN_EP_IDX) {
 		usb_fill_bulk_urb(recvurb->urb, usbd, pipe,

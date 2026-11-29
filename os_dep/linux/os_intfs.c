@@ -2374,6 +2374,7 @@ int netdev_open(struct net_device *pnetdev)
 {
 	int ret = _FALSE;
 	_adapter *padapter = (_adapter *)rtw_netdev_priv(pnetdev);
+	struct dvobj_priv *dvobj = adapter_to_dvobj(padapter);
 	struct pwrctrl_priv *pwrctrlpriv = adapter_to_pwrctl(padapter);
 
 	if (pwrctrlpriv->bInSuspend == _TRUE) {
@@ -2381,11 +2382,21 @@ int netdev_open(struct net_device *pnetdev)
 		return 0;
 	}
 
+	if (dvobj->processing_dev_remove == _TRUE || dev_is_surprise_removed(dvobj))
+		return -ENODEV;
+
+#ifdef CONFIG_USB_HCI
+	if (dvobj_to_usb(dvobj)->pusbintf &&
+	    interface_to_usbdev(dvobj_to_usb(dvobj)->pusbintf)->state == USB_STATE_NOTATTACHED)
+		return -ENODEV;
+#endif
+
 	RTW_INFO(FUNC_NDEV_FMT" , netif_up=%d\n", FUNC_NDEV_ARG(pnetdev), padapter->netif_up);
 	/*rtw_dump_stack();*/
-	_rtw_mutex_lock_interruptible(&(adapter_to_dvobj(padapter)->hw_init_mutex));
+	if (_rtw_mutex_lock_interruptible(&dvobj->hw_init_mutex) != 0)
+		return -ERESTARTSYS;
 	ret = _netdev_open(pnetdev);
-	_rtw_mutex_unlock(&(adapter_to_dvobj(padapter)->hw_init_mutex));
+	_rtw_mutex_unlock(&dvobj->hw_init_mutex);
 
 
 #ifdef CONFIG_AUTO_AP_MODE
@@ -2470,7 +2481,8 @@ int pm_netdev_open(struct net_device *pnetdev, u8 bnormal)
 	_adapter *padapter = (_adapter *)rtw_netdev_priv(pnetdev);
 
 	if (_TRUE == bnormal) {
-		_rtw_mutex_lock_interruptible(&(adapter_to_dvobj(padapter)->hw_init_mutex));
+		if (_rtw_mutex_lock_interruptible(&(adapter_to_dvobj(padapter)->hw_init_mutex)) != 0)
+			return -ERESTARTSYS;
 		status = _mi_pm_netdev_open(pnetdev);
 
 		_rtw_mutex_unlock(&(adapter_to_dvobj(padapter)->hw_init_mutex));

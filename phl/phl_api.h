@@ -140,6 +140,9 @@ enum rtw_phl_status rtw_phl_tx_req_notify(void *phl);
 enum rtw_phl_status rtw_phl_add_tx_req(void *phl, struct rtw_xmit_req *tx_req);
 void rtw_phl_tx_stop(void *phl);
 void rtw_phl_tx_resume(void *phl);
+#ifdef CONFIG_USB_HCI
+void rtw_phl_usb_rx_refill(void *phl);
+#endif
 u16 rtw_phl_tring_rsc(void *phl, u16 macid, u8 tid);
 #ifdef CONFIG_PHL_PCI_TRX_RES_DBG
 void rtw_phl_get_txbd(void *phl, u8 ch, u16 *host_idx, u16 *hw_idx, u16 *hw_res);

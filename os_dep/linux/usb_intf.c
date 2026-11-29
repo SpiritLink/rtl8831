@@ -980,6 +980,9 @@ static void rtw_dev_remove(struct usb_interface *pusb_intf)
 	dvobj->processing_dev_remove = _TRUE;
 	_cancel_workitem_sync(&dvobj->ser_l2_work);
 
+	if (interface_to_usbdev(pusb_intf)->state == USB_STATE_NOTATTACHED)
+		dev_set_surprise_removed(dvobj);
+
 	/* TODO: use rtw_os_ndevs_deinit instead at the first stage of driver's dev deinit function */
 	rtw_os_ndevs_unregister(dvobj);
 
