@@ -5025,6 +5025,7 @@ s32 core_tx_alloc_xmitframe(_adapter *padapter, struct xmit_frame **pxmitframe, 
 	_rtw_spinlock_bh(&pfree_xmit_queue->lock);
 
 	if (_rtw_queue_empty(pfree_xmit_queue) == _TRUE) {
+		rtw_os_check_stop_queue(pxmitpriv->adapter, os_qid);
 		_rtw_spinunlock_bh(&pfree_xmit_queue->lock);
 		return FAIL;
 	} else {
@@ -5037,10 +5038,10 @@ s32 core_tx_alloc_xmitframe(_adapter *padapter, struct xmit_frame **pxmitframe, 
 		rtw_list_delete(&pxframe->list);
 		pxmitpriv->free_xmitframe_cnt--;
 		pxframe->os_qid = os_qid;
+		rtw_os_check_stop_queue(pxmitpriv->adapter, os_qid);
 	}
 
 	_rtw_spinunlock_bh(&pfree_xmit_queue->lock);
-	rtw_os_check_stop_queue(pxmitpriv->adapter, os_qid);
 	core_tx_init_xmitframe(pxframe);
 
 	*pxmitframe = pxframe;
@@ -5054,6 +5055,7 @@ s32 core_tx_free_xmitframe(_adapter *padapter, struct xmit_frame *pxframe)
 	/* TXREQ_QMGT */
 	struct xmit_txreq_buf *ptxreq_buf = NULL;
 	int i;
+	u16 os_qid = 0;
 	struct rtw_xmit_req *txreq = NULL;
 	struct rtw_pkt_buf_list *pkt_list = NULL;
 
@@ -5061,6 +5063,8 @@ s32 core_tx_free_xmitframe(_adapter *padapter, struct xmit_frame *pxframe)
 
 	if (pxframe == NULL)
 		goto exit;
+
+	os_qid = pxframe->os_qid;
 
 	/* TXREQ_QMGT */
 	ptxreq_buf = pxframe->ptxreq_buf;
@@ -5125,10 +5129,10 @@ s32 core_tx_free_xmitframe(_adapter *padapter, struct xmit_frame *pxframe)
 	else if (pxframe->ext_tag == 1)
 		pxmitpriv->free_xframe_ext_cnt++;
 
-	_rtw_spinunlock_bh(&queue->lock);
-
 	if (queue == &pxmitpriv->free_xmit_queue)
-		rtw_os_check_wakup_queue(padapter, pxframe->os_qid);
+		rtw_os_check_wakup_queue(padapter, os_qid);
+
+	_rtw_spinunlock_bh(&queue->lock);
 
 exit:
 	return _SUCCESS;
@@ -5153,6 +5157,7 @@ struct xmit_frame *rtw_alloc_xmitframe(struct xmit_priv *pxmitpriv, u16 os_qid)/
 
 	if (_rtw_queue_empty(pfree_xmit_queue) == _TRUE) {
 		pxframe =  NULL;
+		rtw_os_check_stop_queue(pxmitpriv->adapter, os_qid);
 	} else {
 		phead = get_list_head(pfree_xmit_queue);
 
@@ -5163,12 +5168,10 @@ struct xmit_frame *rtw_alloc_xmitframe(struct xmit_priv *pxmitpriv, u16 os_qid)/
 		rtw_list_delete(&(pxframe->list));
 		pxmitpriv->free_xmitframe_cnt--;
 		pxframe->os_qid = os_qid;
+		rtw_os_check_stop_queue(pxmitpriv->adapter, os_qid);
 	}
 
 	_rtw_spinunlock_bh(&pfree_xmit_queue->lock);
-
-	if (pxframe)
-		rtw_os_check_stop_queue(pxmitpriv->adapter, os_qid);
 
 	rtw_init_xmitframe(pxframe);
 
@@ -5239,11 +5242,14 @@ s32 rtw_free_xmitframe(struct xmit_priv *pxmitpriv, struct xmit_frame *pxmitfram
 	_queue *queue = NULL;
 	_adapter *padapter = pxmitpriv->adapter;
 	struct sk_buff *pndis_pkt = NULL;
+	u16 os_qid = 0;
 
 
 	if (pxmitframe == NULL) {
 		goto exit;
 	}
+
+	os_qid = pxmitframe->os_qid;
 
 	if (pxmitframe->pkt) {
 		pndis_pkt = pxmitframe->pkt;
@@ -5274,9 +5280,10 @@ s32 rtw_free_xmitframe(struct xmit_priv *pxmitpriv, struct xmit_frame *pxmitfram
 	} else {
 	}
 
-	_rtw_spinunlock_bh(&queue->lock);
 	if (queue == &pxmitpriv->free_xmit_queue)
-		rtw_os_check_wakup_queue(padapter, pxmitframe->os_qid);
+		rtw_os_check_wakup_queue(padapter, os_qid);
+
+	_rtw_spinunlock_bh(&queue->lock);
 
 check_pkt_complete:
 

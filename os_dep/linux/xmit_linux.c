@@ -252,9 +252,8 @@ void dump_os_queue(void *sel, _adapter *padapter)
 
 static inline bool rtw_os_need_wake_queue(_adapter *padapter, u16 os_qid)
 {
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 35))
 	struct xmit_priv *pxmitpriv = &padapter->xmitpriv;
-
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 35))
 	if (padapter->registrypriv.wifi_spec) {
 		if (pxmitpriv->hwxmits[os_qid].accnt < WMM_XMIT_THRESHOLD)
 			return _TRUE;
@@ -264,12 +263,14 @@ static inline bool rtw_os_need_wake_queue(_adapter *padapter, u16 os_qid)
 		return _FALSE;
 #endif/* #ifdef DBG_CONFIG_ERROR_RESET */
 #endif/* #ifdef DBG_CONFIG_ERROR_DETECT */
-	} else {
+	} else if (pxmitpriv->free_xmitframe_cnt > 8) {
 		return _TRUE;
 	}
 	return _FALSE;
 #else
-	return _TRUE;
+	if (pxmitpriv->free_xmitframe_cnt > 8)
+		return _TRUE;
+	return _FALSE;
 #endif
 }
 
@@ -346,9 +347,23 @@ void rtw_os_check_wakup_queue(_adapter *padapter, u16 os_qid)
 {
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 35))
 	if (rtw_os_need_wake_queue(padapter, os_qid)) {
-		if (DBG_DUMP_OS_QUEUE_CTL)
-			RTW_INFO(FUNC_ADPT_FMT": netif_wake_subqueue[%d]\n", FUNC_ADPT_ARG(padapter), os_qid);
-		netif_wake_subqueue(padapter->pnetdev, os_qid);
+		if (padapter->registrypriv.wifi_spec) {
+			if (DBG_DUMP_OS_QUEUE_CTL)
+				RTW_INFO(FUNC_ADPT_FMT": netif_wake_subqueue[%d]\n", FUNC_ADPT_ARG(padapter), os_qid);
+			netif_wake_subqueue(padapter->pnetdev, os_qid);
+		} else {
+			int i;
+
+			/* All 4 subqueues share free_xmitframe_cnt when wifi_spec == 0:
+			 * wake any stopped subqueue so a drained AC never stalls permanently. */
+			for (i = 0; i < 4; i++) {
+				if (__netif_subqueue_stopped(padapter->pnetdev, i)) {
+					if (DBG_DUMP_OS_QUEUE_CTL)
+						RTW_INFO(FUNC_ADPT_FMT": netif_wake_subqueue[%d]\n", FUNC_ADPT_ARG(padapter), i);
+					netif_wake_subqueue(padapter->pnetdev, i);
+				}
+			}
+		}
 	}
 #else
 	if (rtw_os_need_wake_queue(padapter, 0)) {
