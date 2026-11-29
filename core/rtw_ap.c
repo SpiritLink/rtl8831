@@ -4397,11 +4397,23 @@ void rtw_ap_restore_network(_adapter *padapter)
 
 	rtw_startbss_cmd(padapter, RTW_CMDF_DIRECTLY);
 
-	if ((padapter->securitypriv.dot11PrivacyAlgrthm == _TKIP_) ||
-	    (padapter->securitypriv.dot11PrivacyAlgrthm == _AES_)) {
+	if (psecuritypriv->binstallGrpkey &&
+	    ((padapter->securitypriv.dot118021XGrpPrivacy == _TKIP_) ||
+	     (padapter->securitypriv.dot118021XGrpPrivacy == _AES_) ||
+	     (padapter->securitypriv.dot118021XGrpPrivacy == _GCMP_) ||
+	     (padapter->securitypriv.dot118021XGrpPrivacy == _CCMP_256_) ||
+	     (padapter->securitypriv.dot118021XGrpPrivacy == _GCMP_256_))) {
 		/* restore group key, WEP keys is restored in ips_leave() */
 		rtw_set_key(padapter, padapter_link, psecuritypriv->dot118021XGrpKeyid, 0, _FALSE);
 	}
+#ifdef CONFIG_IEEE80211W
+	if (psecuritypriv->binstallBIPkey && psecuritypriv->dot11wBIPKeyid < 6) {
+		rtw_ap_set_group_key(padapter, padapter_link,
+			psecuritypriv->dot11wBIPKey[psecuritypriv->dot11wBIPKeyid].skey,
+			padapter->securitypriv.dot11wCipher,
+			psecuritypriv->dot11wBIPKeyid);
+	}
+#endif
 
 	rtw_stapriv_asoc_list_lock(pstapriv);
 
@@ -4439,8 +4451,8 @@ void rtw_ap_restore_network(_adapter *padapter)
 			*/
 			/* pairwise key */
 			/* per sta pairwise key and settings */
-			if ((padapter->securitypriv.dot11PrivacyAlgrthm == _TKIP_) ||
-			    (padapter->securitypriv.dot11PrivacyAlgrthm == _AES_))
+			if (psta->bpairwise_key_installed &&
+			    psta->dot118021XPrivacy != _NO_PRIVACY_)
 				rtw_setstakey_cmd(padapter, psta, UNICAST_KEY, _FALSE);
 		}
 	}

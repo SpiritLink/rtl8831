@@ -3611,6 +3611,30 @@ void rtw_trigger_ser_l2_recovery(struct dvobj_priv *dvobj)
 		ATOMIC_DEC(&dvobj->ser_l2_in_progress);
 }
 
+static void rtw_ser_l2_stop_iface(_adapter *adapter)
+{
+	struct mlme_priv *pmlmepriv;
+
+	if (!adapter)
+		return;
+
+	pmlmepriv = &adapter->mlmepriv;
+
+	if (MLME_IS_STA(adapter) && check_fwstate(pmlmepriv, WIFI_ASOC_STATE) == _TRUE)
+		rtw_disassoc_cmd(adapter, 0, RTW_CMDF_DIRECTLY | RTW_CMDF_WAIT_ACK);
+
+	if (adapter->netif_up == _TRUE) {
+		#ifdef CONFIG_XMIT_ACK
+		if (adapter->xmitpriv.ack_tx)
+			rtw_ack_tx_done(&adapter->xmitpriv, RTW_SCTX_DONE_DRV_STOP);
+		#endif
+		rtw_hw_iface_deinit(adapter);
+		adapter->netif_up = _FALSE;
+	}
+
+	rtw_cancel_all_timer(adapter);
+}
+
 void rtw_ser_l2_recovery_work(_workitem *work)
 {
 	struct dvobj_priv *dvobj = container_of(work, struct dvobj_priv, ser_l2_work);
@@ -3662,10 +3686,8 @@ void rtw_ser_l2_recovery_work(_workitem *work)
 		}
 	}
 
-#ifdef CONFIG_CONCURRENT_MODE
-	rtw_drv_stop_vir_ifaces(dvobj);
-#endif
-	rtw_drv_stop_prim_iface(padapter);
+	for (i = dvobj->iface_nums - 1; i >= 0; i--)
+		rtw_ser_l2_stop_iface(dvobj->padapters[i]);
 
 	if (rtw_hw_is_init_completed(dvobj))
 		rtw_hw_stop(dvobj);
